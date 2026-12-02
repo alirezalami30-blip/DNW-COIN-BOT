@@ -588,7 +588,8 @@ async function ownerAdjust(ctx, mode, amount) {
     if (!u) { await client.query("ROLLBACK"); return ctx.reply("⚠️ حساب این کاربر هنوز در ربات ثبت نشده است."); }
     let deducted=0n;
     if (mode==="infinite") await client.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1",[String(target.id)]);
-    else if (mode==="removeInfinite") await client.query("UPDATE users SET is_infinite=FALSE,balance=0 WHERE user_id=$1",[String(target.id)]);\n    else if (mode==="clear") await client.query("UPDATE users SET balance=0 WHERE user_id=$1",[String(target.id)]);
+    else if (mode==="removeInfinite") await client.query("UPDATE users SET is_infinite=FALSE,balance=0 WHERE user_id=$1",[String(target.id)]);
+    else if (mode==="clear") await client.query("UPDATE users SET balance=0 WHERE user_id=$1",[String(target.id)]);
     else if (mode==="add") await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2",[amount.toString(),String(target.id)]);
     else if (mode==="subtract" && !u.is_infinite && String(target.id)!==INFINITE_USER_ID) {
       const current=BigInt(u.balance);
