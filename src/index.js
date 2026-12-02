@@ -44,6 +44,7 @@ async function init() {
   await pool.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1", [INFINITE_USER_ID]);
 }
 async function ensureUser(u) {
+  if (!u || u.is_bot) return;
   await pool.query(
     "INSERT INTO users(user_id, display_name) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET display_name=EXCLUDED.display_name",
     [String(u.id), displayName(u)]
@@ -133,6 +134,7 @@ bot.catch((err, ctx) => {
 });
 
 bot.hears(/^موجودی$/i, async ctx => {
+  if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ پیام شما با هویت ناشناس گروه ارسال شده است؛ موجودی شخصی قابل تشخیص نیست. ناشناس‌بودن مدیر را خاموش کن و با حساب خودت دوباره بنویس.");
   const target = replyTarget(ctx);
   const user = await getUser(target ? target.id : ctx.from.id);
   if (!user) return replyToCommand(ctx, "⚠️ اطلاعات این کاربر هنوز ثبت نشده است.");
@@ -146,6 +148,7 @@ bot.hears(/^موجودی$/i, async ctx => {
   );
 });
 bot.hears(/^پروفایل$/i, async ctx => {
+  if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای نمایش پروفایل شخصی، با حساب خودت و نه به‌صورت ناشناس پیام بده.");
   const u = await getUser(ctx.from.id);
   await ctx.reply("👤 " + displayName(ctx.from) + "\n💰 موجودی: " + (u.is_infinite ? "∞ بی‌نهایت" : money(u.balance) + " کوین"));
 });
@@ -500,9 +503,11 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
   }
 });
 bot.hears(/^بازی$/i, async ctx => {
+  if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای بازی باید با حساب شخصی خودت پیام بدهی؛ پیام ناشناس به نام گروه حساب شخصی ندارد.");
   await ctx.reply("🎮 بازی‌های DNW COIN\n━━━━━━━━━━━━━━━━━━\n• تاس 100 — چالش دونفره؛ برنده ۲ برابر شرط را می‌گیرد.\n• شیرخط 100 شیر — حدس شیر یا خط؛ برد ۲ برابر شرط.\n• اسلات 100 — دو نماد یکسان ۲ برابر و سه نماد یکسان ۵ برابر جایزه دارد.\n• حدس 100 3 — عددی بین ۱ تا ۶ حدس بزن؛ حدس درست ۵ برابر شرط جایزه دارد.\nهمه مبلغ‌ها فقط کوین داخل ربات هستند.");
 });
 bot.hears(/^اسلات\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
+  if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای بازی باید با حساب شخصی خودت پیام بدهی؛ ناشناس‌بودن گروه را خاموش کن.");
   const bet=amountFrom(ctx.match[1]);
   if(!bet)return ctx.reply("روش بازی: اسلات 100",{reply_to_message_id:ctx.message.message_id});
   const symbols=["🍒","🍋","🔔","⭐","🍇","💎"];
@@ -515,6 +520,7 @@ bot.hears(/^اسلات\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   return playCoinGame(ctx,"slots",bet,reels.join("-"),won,detail,multiplier);
 });
 bot.hears(/^حدس\s+([0-9۰-۹٠-٩,٬،]+)\s+([1-6۱-۶])$/i, async ctx => {
+  if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای بازی باید با حساب شخصی خودت پیام بدهی؛ ناشناس‌بودن گروه را خاموش کن.");
   const bet=amountFrom(ctx.match[1]);
   const guess=Number(normalizeDigits(ctx.match[2]));
   if(!bet||guess<1||guess>6)return ctx.reply("روش بازی: حدس 100 3\nعدد آخر باید بین ۱ تا ۶ باشد.",{reply_to_message_id:ctx.message.message_id});
@@ -523,6 +529,7 @@ bot.hears(/^حدس\s+([0-9۰-۹٠-٩,٬،]+)\s+([1-6۱-۶])$/i, async ctx => {
   return playCoinGame(ctx,"number_guess",bet,String(result),won,"🎯 حدس تو: "+guess+"\n🎲 عدد ربات: "+result+(won?"\nآفرین! درست حدس زدی.":"\nحدس درست نبود؛ دوباره تلاش کن."),5n);
 });
 bot.hears(/^شیرخط\s+([0-9۰-۹٠-٩,٬،]+)\s+(شیر|خط)$/i, async ctx => {
+  if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای بازی باید با حساب شخصی خودت پیام بدهی؛ ناشناس‌بودن گروه را خاموش کن.");
   const bet = amountFrom(ctx.match[1]);
   if (!bet) return ctx.reply("روش بازی: شیرخط 100 شیر", { reply_to_message_id: ctx.message.message_id });
   const guess = ctx.match[2];
