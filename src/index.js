@@ -568,16 +568,17 @@ bot.hears(/^(?:فونت\s+بده|فونت)$/i, async ctx => {
     s=>"◥ "+s+" ◤",
     s=>"彡 "+s+" 彡"
   ];
-  const out = styles.map((format,i)=>(i+1)+". "+format(input)).join("\n");
-  await ctx.reply("✨ ۲۰ مدل فونت اسم تلگرامت\n\n👤 اسم: "+input+"\n\n"+out);
+  const escapeHtml = value => String(value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const out = styles.map((format,i)=>(i+1)+". <code>"+escapeHtml(format(input))+"</code>").join("\n");
+  await ctx.reply("✨ ۲۰ مدل اسم با فونت و استایل\n👤 اسم: "+escapeHtml(input)+"\n\n"+out+"\n\n📋 برای کپی، روی متن هر مدل چند لحظه نگه دار.",{parse_mode:"HTML"});
 });
 async function ownerAdjust(ctx, mode, amount) {
   if (!isOwner(ctx.from.id)) return;
   const target=replyTarget(ctx);
   if (!target) return ctx.reply("برای این دستور روی پیام شخص موردنظر ریپلای کن.");
-  if ((mode === "infinite" || mode === "removeInfinite" || mode === "clear") && !isSuperOwner(ctx.from.id))
+  if ((mode === "infinite" || mode === "removeInfinite") && !isSuperOwner(ctx.from.id))
     return ctx.reply("⛔ فقط مدیر اصلی اجازه اجرای این دستور را دارد.");
-  if ((mode === "removeInfinite" || mode === "clear") && String(target.id) === INFINITE_USER_ID)
+  if (mode === "removeInfinite" && String(target.id) === INFINITE_USER_ID)
     return ctx.reply("⛔ حساب بی‌نهایت اصلی قابل تغییر یا حذف نیست.");
   const client=await pool.connect();
   try {
@@ -587,7 +588,7 @@ async function ownerAdjust(ctx, mode, amount) {
     if (!u) { await client.query("ROLLBACK"); return ctx.reply("⚠️ حساب این کاربر هنوز در ربات ثبت نشده است."); }
     let deducted=0n;
     if (mode==="infinite") await client.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1",[String(target.id)]);
-    else if (mode==="removeInfinite" || mode==="clear") await client.query("UPDATE users SET is_infinite=FALSE,balance=0 WHERE user_id=$1",[String(target.id)]);
+    else if (mode==="removeInfinite") await client.query("UPDATE users SET is_infinite=FALSE,balance=0 WHERE user_id=$1",[String(target.id)]);\n    else if (mode==="clear") await client.query("UPDATE users SET balance=0 WHERE user_id=$1",[String(target.id)]);
     else if (mode==="add") await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2",[amount.toString(),String(target.id)]);
     else if (mode==="subtract" && !u.is_infinite && String(target.id)!==INFINITE_USER_ID) {
       const current=BigInt(u.balance);
