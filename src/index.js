@@ -52,7 +52,7 @@ async function ensureContext(ctx) {
 bot.use(async (ctx, next) => {
   if (ctx.chat?.type === "private") {
     const text = ctx.message?.text || "";
-    if (/^\/(?:start|help)(?:@\\w+)?(?:\\s|$)/i.test(text)) {
+    if (/^\/(?:start|help)(?:@\w+)?(?:\s|$)/i.test(text)) {
       if (ctx.from) await ensureUser(ctx.from);
       return next();
     }
