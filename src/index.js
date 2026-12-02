@@ -50,8 +50,8 @@ bot.use(async (ctx, next) => {
     const text = ctx.message?.text || "";
     if ((chatType === "group" || chatType === "supergroup") &&
         ctx.from && isOwner(ctx.from.id) &&
-        /^\\/groupid(?:@\\w+)?$/i.test(text)) {
-      await ctx.reply("🆔 شناسه این گروه:\\n" + ctx.chat.id);
+        /^\/groupid(?:@\w+)?$/i.test(text)) {
+      await ctx.reply("🆔 شناسه این گروه:\n" + ctx.chat.id);
     }
     return;
   }
