@@ -22,7 +22,7 @@ const isInfiniteAccount = (id, user) => {
   const flag = user?.is_infinite;
   return String(id) === INFINITE_USER_ID || flag === true || flag === "true" || flag === "t" || flag === 1;
 };
-const displayName = u => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || String(u.id);
+const displayName = u => [u?.first_name, u?.last_name].filter(Boolean).join(" ") || (u?.username ? "@"+u.username : null) || u?.title || String(u?.id || "کاربر");
 const money = n => BigInt(n).toLocaleString("en-US");
 
 async function init() {
@@ -86,7 +86,7 @@ bot.use(async (ctx, next) => {
   if (ctx.message?.reply_to_message?.from) await ensureUser(ctx.message.reply_to_message.from);
   return next();
 });
-const replyTarget = ctx => ctx.message?.reply_to_message?.from;
+const replyTarget = ctx => ctx.message?.reply_to_message?.sender_chat ? null : ctx.message?.reply_to_message?.from;
 const replyToCommand = (ctx, message, extra = {}) => ctx.reply(message, { reply_to_message_id: ctx.message?.message_id, ...extra });
 const normalizeDigits = text => String(text || "").replace(/[۰-۹٠-٩]/g, d => {
   const code = d.charCodeAt(0);
@@ -203,6 +203,7 @@ bot.hears(/^روزانه$/i, async ctx => {
   finally { client.release(); }
 });
 bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
+  if (ctx.message?.sender_chat) return ctx.reply("⚠️ برای انتقال، پیام را با حساب شخصی خودت بفرست؛ هویت ارسال ناشناس گروه از طرف تلگرام مخفی است.");
   const target = replyTarget(ctx);
   const amount = amountFrom(ctx.match[1]);
   if (!target) return ctx.reply("⚠️ اول روی پیام گیرنده ریپلای کن، بعد بنویس: انتقال 19000000");
@@ -284,7 +285,7 @@ bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   } finally { client.release(); }
 });
 
-async function playCoinGame(ctx, game, bet, outcome, won, detail) {
+async function playCoinGame(ctx, game, bet, outcome, won, detail, payoutMultiplier = 2n) {
   if (!bet || bet > 4611686018427387903n) return ctx.reply("⚠️ مبلغ شرط معتبر نیست.", { reply_to_message_id: ctx.message.message_id });
   const client = await pool.connect();
   try {
@@ -295,14 +296,14 @@ async function playCoinGame(ctx, game, bet, outcome, won, detail) {
     if (!user.is_infinite && BigInt(user.balance) < bet) throw new Error("INSUFFICIENT");
     if (!user.is_infinite) {
       await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2", [bet.toString(), String(ctx.from.id)]);
-      if (won) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [(bet * 2n).toString(), String(ctx.from.id)]);
+      if (won) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [(bet * payoutMultiplier).toString(), String(ctx.from.id)]);
     }
-    await client.query("INSERT INTO game_log(user_id,game,bet,result,net) VALUES($1,$2,$3,$4,$5)", [String(ctx.from.id), game, bet.toString(), outcome, (won ? bet : -bet).toString()]);
+    await client.query("INSERT INTO game_log(user_id,game,bet,result,net) VALUES($1,$2,$3,$4,$5)", [String(ctx.from.id), game, bet.toString(), outcome, (won ? bet * (payoutMultiplier - 1n) : -bet).toString()]);
     const updated = await client.query("SELECT balance,is_infinite FROM users WHERE user_id=$1", [String(ctx.from.id)]);
     await client.query("COMMIT");
     const message = (won ? "🎉 بردی!" : "😅 این دست را باختی!") + "\n" + detail +
       "\n💵 شرط: " + money(bet) + " کوین" +
-      (won ? "\n🏆 دریافتی: " + money(bet * 2n) + " کوین" : "\n❌ شرط از دست رفت.") +
+      (won ? "\n🏆 دریافتی: " + money(bet * payoutMultiplier) + " کوین" : "\n❌ شرط از دست رفت.") +
       "\n💰 موجودی: " + (updated.rows[0].is_infinite ? "∞ بی‌نهایت" : money(updated.rows[0].balance) + " کوین");
     return ctx.reply(message, { reply_to_message_id: ctx.message.message_id });
   } catch (error) {
@@ -314,6 +315,7 @@ async function playCoinGame(ctx, game, bet, outcome, won, detail) {
   } finally { client.release(); }
 }
 bot.hears(/^تاس\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
+  if (ctx.message?.sender_chat) return ctx.reply("⚠️ برای ساخت چالش تاس باید با حساب شخصی خودت پیام بدهی؛ تلگرام هویت مدیر ناشناس را به ربات نمی‌دهد.");
   const bet = amountFrom(ctx.match[1]);
   if (!bet || bet > 4611686018427387903n) return ctx.reply("روش بازی: تاس 100\nمبلغ شرط باید معتبر باشد.", { reply_to_message_id: ctx.message.message_id });
   const id = String(ctx.from.id);
@@ -496,6 +498,29 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
   } finally {
     client.release();
   }
+});
+bot.hears(/^بازی$/i, async ctx => {
+  await ctx.reply("🎮 بازی‌های DNW COIN\n━━━━━━━━━━━━━━━━━━\n• تاس 100 — چالش دونفره؛ برنده ۲ برابر شرط را می‌گیرد.\n• شیرخط 100 شیر — حدس شیر یا خط؛ برد ۲ برابر شرط.\n• اسلات 100 — دو نماد یکسان ۲ برابر و سه نماد یکسان ۵ برابر جایزه دارد.\n• حدس 100 3 — عددی بین ۱ تا ۶ حدس بزن؛ حدس درست ۵ برابر شرط جایزه دارد.\nهمه مبلغ‌ها فقط کوین داخل ربات هستند.");
+});
+bot.hears(/^اسلات\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
+  const bet=amountFrom(ctx.match[1]);
+  if(!bet)return ctx.reply("روش بازی: اسلات 100",{reply_to_message_id:ctx.message.message_id});
+  const symbols=["🍒","🍋","🔔","⭐","🍇","💎"];
+  const reels=Array.from({length:3},()=>symbols[Math.floor(Math.random()*symbols.length)]);
+  const counts=reels.reduce((m,x)=>(m[x]=(m[x]||0)+1,m),{});
+  const max=Math.max(...Object.values(counts));
+  const won=max>=2;
+  const multiplier=max===3?5n:2n;
+  const detail="🎰 اسلات: "+reels.join(" | ")+(max===3?"\n💎 سه نماد یکسان!":max===2?"\n✨ دو نماد یکسان!":"\nاین بار نمادها جور نشدند.");
+  return playCoinGame(ctx,"slots",bet,reels.join("-"),won,detail,multiplier);
+});
+bot.hears(/^حدس\s+([0-9۰-۹٠-٩,٬،]+)\s+([1-6۱-۶])$/i, async ctx => {
+  const bet=amountFrom(ctx.match[1]);
+  const guess=Number(normalizeDigits(ctx.match[2]));
+  if(!bet||guess<1||guess>6)return ctx.reply("روش بازی: حدس 100 3\nعدد آخر باید بین ۱ تا ۶ باشد.",{reply_to_message_id:ctx.message.message_id});
+  const result=Math.floor(Math.random()*6)+1;
+  const won=guess===result;
+  return playCoinGame(ctx,"number_guess",bet,String(result),won,"🎯 حدس تو: "+guess+"\n🎲 عدد ربات: "+result+(won?"\nآفرین! درست حدس زدی.":"\nحدس درست نبود؛ دوباره تلاش کن."),5n);
 });
 bot.hears(/^شیرخط\s+([0-9۰-۹٠-٩,٬،]+)\s+(شیر|خط)$/i, async ctx => {
   const bet = amountFrom(ctx.match[1]);
