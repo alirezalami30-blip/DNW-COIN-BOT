@@ -689,7 +689,8 @@ bot.hears(/^(?:[0-9۰-۹٠-٩,٬،]+|لغو)$/i,async(ctx,next)=>{
   const n=BigInt(raw),isInterval=p.key==="periodic_reward_interval_minutes";
   if(n<1n||n>(isInterval?10080n:1000000000000000n))return ctx.reply(isInterval?"فاصله باید بین ۱ تا ۱۰۰۸۰ دقیقه باشد.":"مبلغ باید بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ باشد.");
   pendingPanelInputs.delete(id);
-  const panel=panelMessages.get(id);\n  pendingPanelDrafts.set(id,{key:p.key,value:raw,isInterval,chatId:String(ctx.chat.id),panelMessageId:panel?.messageId});
+  const panel=panelMessages.get(id);
+  pendingPanelDrafts.set(id,{key:p.key,value:raw,isInterval,chatId:String(ctx.chat.id),panelMessageId:panel?.messageId});
   return ctx.reply("🔎 مقدار واردشده: "+money(raw)+(isInterval?" دقیقه":" کوین")+"\nآیا این تنظیم اعمال شود؟",{reply_markup:{inline_keyboard:[[{text:"✅ اعمال شود",callback_data:"coinpanelapply:yes"},{text:"❌ لغو",callback_data:"coinpanelapply:no"}]]}});
 });
 async function ownerAdjust(ctx, mode, amount) {
