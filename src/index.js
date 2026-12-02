@@ -626,7 +626,7 @@ async function ownerAdjust(ctx, mode, amount) {
   finally { client.release(); }
 }
 bot.hears(/^انتقال\s+بی\s*نهایت$/i, ctx=>ownerAdjust(ctx,"infinite"));
-bot.hears(/^حذف\s+بی\s*نهایت$/i, ctx=>ownerAdjust(ctx,"removeInfinite"));
+bot.hears(/^حذف\s+بی\s*نهایت(?:\s+کوین)?$/i, ctx=>ownerAdjust(ctx,"removeInfinite"));
 bot.hears(/^حذف\s+کل\s+کوین\s*ها$/i, ctx=>ownerAdjust(ctx,"clear"));
 bot.hears(/^افزایش\s+([0-9۰-۹٠-٩,٬،]+)$/i, ctx=>ownerAdjust(ctx,"add",amountFrom(ctx.match[1])));
 bot.hears(/^کسر\s+([0-9۰-۹٠-٩,٬،]+)$/i, ctx=>ownerAdjust(ctx,"subtract",amountFrom(ctx.match[1])));
