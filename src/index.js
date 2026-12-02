@@ -25,6 +25,7 @@ async function init() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await pool.query(schema);
   await pool.query("CREATE TABLE IF NOT EXISTS game_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, game TEXT NOT NULL, bet BIGINT NOT NULL CHECK (bet > 0), result TEXT NOT NULL, net BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("CREATE TABLE IF NOT EXISTS dice_challenges (id BIGSERIAL PRIMARY KEY, creator_id BIGINT NOT NULL, creator_name TEXT NOT NULL, bet BIGINT NOT NULL CHECK (bet > 0), chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', accepted_by BIGINT, creator_roll INTEGER, acceptor_roll INTEGER, winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS bot_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   const migration = await pool.query("SELECT name FROM bot_migrations WHERE name=$1", ["restrict_infinite_owner_v1"]);
   if (migration.rowCount === 0) {
@@ -307,10 +308,75 @@ async function playCoinGame(ctx, game, bet, outcome, won, detail) {
 }
 bot.hears(/^تاس\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   const bet = amountFrom(ctx.match[1]);
-  if (!bet) return ctx.reply("روش بازی: تاس 100", { reply_to_message_id: ctx.message.message_id });
-  const dice = Math.floor(Math.random() * 6) + 1;
-  const won = dice >= 4;
-  return playCoinGame(ctx, "dice", bet, String(dice), won, "🎲 عدد تاس: " + dice + (won ? " (برد)" : " (باخت)"));
+  if (!bet || bet > 4611686018427387903n) return ctx.reply("روش بازی: تاس 100\nمبلغ شرط باید معتبر باشد.", { reply_to_message_id: ctx.message.message_id });
+  const id = String(ctx.from.id);
+  const check = await pool.query("SELECT balance,is_infinite FROM users WHERE user_id=$1", [id]);
+  if (!check.rows[0] || (!check.rows[0].is_infinite && BigInt(check.rows[0].balance) < bet))
+    return ctx.reply("❌ موجودی‌ات برای این شرط کافی نیست.", { reply_to_message_id: ctx.message.message_id });
+  const created = await pool.query(
+    "INSERT INTO dice_challenges(creator_id,creator_name,bet,chat_id,message_id,status) VALUES($1,$2,$3,$4,$5,'pending') RETURNING id",
+    [id, displayName(ctx.from), bet.toString(), String(ctx.chat.id), ctx.message.message_id]
+  );
+  const challengeId = created.rows[0].id;
+  return ctx.reply(
+    "🎲 چالش تاس\n👤 سازنده: " + displayName(ctx.from) +
+    "\n💰 شرط هر نفر: " + money(bet) + " کوین\n🏆 برنده، مجموع دو شرط را می‌برد!\n\nبرای شروع، یک نفر دیگر قبول کند.",
+    { reply_to_message_id: ctx.message.message_id,
+      reply_markup: { inline_keyboard: [[
+        { text: "🎲 قبول چالش", callback_data: "dice_accept:" + challengeId },
+        { text: "❌ لغو شرط", callback_data: "dice_cancel:" + challengeId }
+      ]] } }
+  );
+});
+bot.action(/^dice_cancel:(\d+)$/, async ctx => {
+  const id = ctx.match[1];
+  const result = await pool.query("UPDATE dice_challenges SET status='cancelled' WHERE id=$1 AND creator_id=$2 AND status='pending' RETURNING id", [id, String(ctx.from.id)]);
+  if (!result.rowCount) return ctx.answerCbQuery("فقط سازنده می‌تواند شرط را لغو کند.", { show_alert: true });
+  await ctx.answerCbQuery("شرط لغو شد.");
+  try { await ctx.editMessageText("❌ این چالش توسط سازنده لغو شد."); } catch (_) {}
+});
+bot.action(/^dice_accept:(\d+)$/, async ctx => {
+  const challengeId = ctx.match[1];
+  const challengerId = String(ctx.from.id);
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const c = await client.query("SELECT * FROM dice_challenges WHERE id=$1 AND status='pending' FOR UPDATE", [challengeId]);
+    if (!c.rowCount) throw new Error("CLOSED");
+    const challenge = c.rows[0];
+    if (String(challenge.creator_id) === challengerId) throw new Error("SELF");
+    const ids = [String(challenge.creator_id), challengerId].sort();
+    const locked = await client.query("SELECT user_id,balance,is_infinite,display_name FROM users WHERE user_id=ANY($1::bigint[]) ORDER BY user_id FOR UPDATE", [ids]);
+    if (locked.rowCount !== 2) throw new Error("USER");
+    const users = Object.fromEntries(locked.rows.map(u => [String(u.user_id), u]));
+    const bet = BigInt(challenge.bet);
+    for (const uid of ids) if (!users[uid].is_infinite && BigInt(users[uid].balance) < bet) throw new Error("FUNDS");
+    for (const uid of ids) if (!users[uid].is_infinite) await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2", [bet.toString(), uid]);
+    const creatorRoll = Math.floor(Math.random()*6)+1;
+    const acceptorRoll = Math.floor(Math.random()*6)+1;
+    let winner = null;
+    if (creatorRoll > acceptorRoll) winner = String(challenge.creator_id);
+    else if (acceptorRoll > creatorRoll) winner = challengerId;
+    if (winner) {
+      if (!users[winner].is_infinite) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [(bet*2n).toString(), winner]);
+    } else {
+      for (const uid of ids) if (!users[uid].is_infinite) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [bet.toString(), uid]);
+    }
+    await client.query("UPDATE dice_challenges SET status='finished',accepted_by=$1,creator_roll=$2,acceptor_roll=$3,winner_id=$4 WHERE id=$5", [challengerId,creatorRoll,acceptorRoll,winner,challengeId]);
+    await client.query("INSERT INTO game_log(user_id,game,bet,result,net) VALUES($1,'dice_duel',$2,$3,$4),($5,'dice_duel',$2,$6,$7)",
+      [String(challenge.creator_id),bet.toString(),winner===String(challenge.creator_id)?"win":winner?"lose":"draw",winner===String(challenge.creator_id)?bet.toString():winner?"-"+bet.toString():"0",challengerId,winner===challengerId?"win":winner?"lose":"draw",winner===challengerId?bet.toString():winner?"-"+bet.toString():"0"]);
+    await client.query("COMMIT");
+    await ctx.answerCbQuery("تاس انداخته شد!");
+    const winnerName = winner ? displayName({id:winner, first_name: users[winner].display_name}) : null;
+    const text = "🎲 نتیجه چالش تاس\n👤 سازنده: " + challenge.creator_name + " — 🎲 " + creatorRoll +
+      "\n👤 حریف: " + displayName(ctx.from) + " — 🎲 " + acceptorRoll +
+      (winner ? "\n🏆 برنده: " + winnerName + "\n💰 جایزه: " + money(bet*2n) + " کوین" : "\n🤝 مساوی شد؛ هر دو شرط برگشت داده شد.");
+    try { await ctx.editMessageText(text); } catch (_) { await ctx.reply(text); }
+  } catch (e) {
+    try { await client.query("ROLLBACK"); } catch (_) {}
+    const msgs = {CLOSED:"این چالش دیگر در دسترس نیست.",SELF:"نمی‌توانی چالش خودت را قبول کنی!",USER:"اطلاعات یکی از بازیکنان پیدا نشد.",FUNDS:"موجودی یکی از بازیکنان برای این شرط کافی نیست."};
+    await ctx.answerCbQuery(msgs[e.message] || "خطا در اجرای چالش", {show_alert:true});
+  } finally { client.release(); }
 });
 bot.hears(/^شیرخط\s+([0-9۰-۹٠-٩,٬،]+)\s+(شیر|خط)$/i, async ctx => {
   const bet = amountFrom(ctx.match[1]);
