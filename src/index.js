@@ -346,7 +346,7 @@ bot.hears(/^تاس\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   }
   return ctx.reply(
     "🎲 چالش تاس\n👤 سازنده: " + displayName(ctx.from) +
-    "\n💰 شرط هر نفر: " + money(bet) + " کوین\n🏆 برنده، مجموع دو شرط را می‌برد!\n\nبرای شروع، یک نفر دیگر قبول کند.",
+    "\n💰 شرط هر نفر: " + money(bet) + " کوین\n🎁 جایزه برنده: " + money(bet*2n) + " کوین (۲ برابر شرط)\n\nبرای شروع، یک نفر دیگر قبول کند.",
     { reply_to_message_id: ctx.message.message_id,
       reply_markup: { inline_keyboard: [[
         { text: "🎲 قبول چالش", callback_data: "dice_accept:" + challengeId },
@@ -364,6 +364,8 @@ bot.action(/^dice_cancel:(\d+)$/, async ctx => {
 bot.action(/^dice_accept:(\d+)$/, async ctx => {
   const challengeId = ctx.match[1];
   const challengerId = String(ctx.from.id);
+  // Acknowledge the button immediately so Telegram does not leave it spinning.
+  try { await ctx.answerCbQuery("🎲 در حال اجرای بازی..."); } catch (_) {}
   const client = await pool.connect();
   let users = {};
   let challenge = null;
@@ -434,11 +436,6 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
     );
     await client.query("COMMIT");
     transactionCommitted = true;
-    // The wager is already committed; callback notification errors must not undo/report failure.
-    try { await ctx.answerCbQuery("نتیجه تاس مشخص شد."); } catch (callbackError) {
-      console.error("DICE CALLBACK ACK ERROR:", callbackError.message);
-    }
-
     const winnerName = winner
       ? (users[winner].display_name || (winner === challengerId ? displayName(ctx.from) : challenge.creator_name))
       : null;
@@ -451,7 +448,8 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
     if (winner) {
       resultText +=
         "🏆 برنده: " + winnerName + "\n" +
-        "💰 مبلغ جایزه: " + money(bet*2n) + " کوین\n" +
+        "💰 مبلغ شرط هر نفر: " + money(bet) + " کوین\n" +
+        "🎁 جایزه نهایی برنده (۲ برابر شرط): " + money(bet*2n) + " کوین\n" +
         "📈 سود خالص برنده: " + money(bet) + " کوین";
     } else {
       resultText += "🤝 مساوی شد! هر دو شرط برگشت داده شد.";
@@ -485,9 +483,15 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
         money(users[challengerId]?.balance || 0) + " کوین."
     };
     console.error("DICE ACCEPT ERROR:", e);
+    const errorText = "❌ چالش تاس انجام نشد.\n" + (messages[e.message] || "خطای نامشخص؛ دوباره تلاش کنید.");
     try {
-      await ctx.answerCbQuery(messages[e.message] || "خطا در اجرای چالش؛ دوباره تلاش کنید.", { show_alert: true });
-    } catch (_) {}
+      await ctx.telegram.sendMessage(challenge?.chat_id || ctx.chat.id, errorText, {
+        reply_to_message_id: Number(challenge?.message_id || ctx.callbackQuery?.message?.message_id)
+      });
+    } catch (notifyError) {
+      console.error("DICE ERROR NOTICE FAILED:", notifyError.message);
+      try { await ctx.editMessageText(errorText, { reply_markup: { inline_keyboard: [] } }); } catch (_) {}
+    }
   } finally {
     client.release();
   }
