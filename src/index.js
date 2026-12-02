@@ -605,9 +605,12 @@ async function ownerAdjust(ctx, mode, amount) {
       const cut=u.is_infinite ? "۰ (حساب بی‌نهایت است)" : money(deducted);
       message="➖ کسر کوین انجام شد\n👤 کاربر: "+displayName(target)+"\n➖ مقدار کسرشده: "+cut+" کوین\n💰 موجودی فعلی: "+balance;
       privateMessage="➖ از موجودی حسابت کوین کسر شد.\n\n👤 انجام‌دهنده: "+actor+"\n➖ مقدار کسرشده: "+cut+" کوین\n💰 موجودی فعلی: "+balance;
-    } else if (mode==="clear" || mode==="removeInfinite") {
-      message="🧹 پاک‌سازی موجودی انجام شد\n👤 کاربر: "+displayName(target)+"\n🗑 تمام کوین‌های حساب حذف شد.\n💰 موجودی فعلی: ۰ کوین";
-      privateMessage="🧹 موجودی حسابت پاک‌سازی شد.\n\n👤 انجام‌دهنده: "+actor+"\n🗑 تمام کوین‌ها حذف شدند.\n💰 موجودی فعلی: ۰ کوین";
+    } else if (mode==="clear") {
+      message="🧹 کوین‌های حساب پاک شدند\\n👤 کاربر: "+displayName(target)+"\\n🗑 موجودی عددی صفر شد.\\n💰 موجودی فعلی: "+balance;
+      privateMessage="🧹 کوین‌های حسابت پاک شدند.\\n\\n👤 انجام‌دهنده: "+actor+"\\n🗑 موجودی عددی صفر شد.\\n💰 موجودی فعلی: "+balance;
+    } else if (mode==="removeInfinite") {
+      message="♾️ وضعیت بی‌نهایت حذف شد\\n👤 کاربر: "+displayName(target)+"\\n🗑 بی‌نهایت غیرفعال و موجودی صفر شد.\\n💰 موجودی فعلی: ۰ کوین";
+      privateMessage="♾️ کوین بی‌نهایت حسابت حذف شد.\\n\\n👤 انجام‌دهنده: "+actor+"\\n🗑 بی‌نهایت غیرفعال شد و موجودی صفر شد.\\n💰 موجودی فعلی: ۰ کوین";
     } else if (mode==="add") {
       message="💰 افزایش موجودی\n👤 کاربر: "+displayName(target)+"\n➕ مقدار افزوده‌شده: "+money(amount)+" کوین\n💰 موجودی فعلی: "+balance;
       privateMessage="🎁 به حسابت کوین هدیه داده شد!\n\n👤 فرستنده: "+actor+"\n💎 مقدار هدیه: "+money(amount)+" کوین\n💰 موجودی فعلی: "+balance;
