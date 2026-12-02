@@ -245,7 +245,7 @@ bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
     const senderBalance = senderAfter.is_infinite ? "♾️ بی‌نهایت" : money(senderAfter.balance) + " کوین";
     const recipientBalance = recipientAfter.is_infinite ? "♾️ بی‌نهایت" : money(recipientAfter.balance) + " کوین";
     const amountText = money(amount);
-    await ctx.reply(
+    try { await ctx.reply(
       "╭━━━ 💸 انتقال موفق ━━━╮\n" +
       "👤 فرستنده: " + displayName(ctx.from) + "\n" +
       "👤 گیرنده: " + displayName(target) + "\n" +
@@ -254,7 +254,7 @@ bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
       "💰 موجودی فرستنده: " + senderBalance + "\n" +
       "🏦 موجودی گیرنده: " + recipientBalance + "\n" +
       "╰━━━━━━ DNW COIN ✅ ━━━━━━╯"
-    );
+    , { reply_to_message_id: ctx.message.message_id }); } catch (notifyError) { console.error("TRANSFER RECEIPT ERROR:", notifyError.message); }
     try {
       await bot.telegram.sendMessage(target.id,
         "🎁 یک انتقال کوین دریافت کردی!\n\n" +
