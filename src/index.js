@@ -24,6 +24,7 @@ const isInfiniteAccount = (id, user) => {
 };
 const displayName = u => [u?.first_name, u?.last_name].filter(Boolean).join(" ") || (u?.username ? "@"+u.username : null) || u?.title || String(u?.id || "کاربر");
 const money = n => BigInt(n).toLocaleString("en-US");
+const pendingPanelInputs = new Map();
 
 async function init() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
@@ -32,7 +33,12 @@ async function init() {
   await pool.query("CREATE TABLE IF NOT EXISTS dice_challenges (id BIGSERIAL PRIMARY KEY, creator_id BIGINT NOT NULL, creator_name TEXT NOT NULL, bet BIGINT NOT NULL CHECK (bet > 0), chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', accepted_by BIGINT, creator_roll INTEGER, acceptor_roll INTEGER, winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS bot_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
-  await pool.query("INSERT INTO bot_settings(key,value) VALUES ('periodic_reward_amount','20'),('periodic_reward_interval_minutes','10'),('daily_reward_amount','1000'),('games_enabled','true') ON CONFLICT(key) DO NOTHING");
+  await pool.query("INSERT INTO bot_settings(key,value) VALUES ('periodic_reward_amount','1000'),('periodic_reward_interval_minutes','2'),('daily_reward_amount','1000'),('games_enabled','true') ON CONFLICT(key) DO NOTHING");
+  const defaultsV2 = await pool.query("INSERT INTO bot_migrations(name) VALUES($1) ON CONFLICT DO NOTHING RETURNING name", ["coin_panel_defaults_v2"]);
+  if (defaultsV2.rowCount) {
+    await pool.query("UPDATE bot_settings SET value='1000' WHERE key='periodic_reward_amount'");
+    await pool.query("UPDATE bot_settings SET value='2' WHERE key='periodic_reward_interval_minutes'");
+  }
   const migration = await pool.query("SELECT name FROM bot_migrations WHERE name=$1", ["restrict_infinite_owner_v1"]);
   if (migration.rowCount === 0) {
     await pool.query("UPDATE users SET is_infinite=FALSE WHERE user_id <> $1", [INFINITE_USER_ID]);
@@ -586,40 +592,48 @@ bot.hears(/^(?:فونت\s+بده|فونت)$/i, async ctx => {
   await ctx.reply("✨ ۲۰ مدل اسم با فونت و استایل\n👤 اسم: "+escapeHtml(input)+"\n\n"+out+"\n\n📋 برای کپی، روی متن هر مدل چند لحظه نگه دار.",{parse_mode:"HTML"});
 });
 async function renderCoinPanel(ctx, edit=false) {
-  const amount=await getSetting("periodic_reward_amount","20");
-  const interval=await getSetting("periodic_reward_interval_minutes","10");
-  const daily=await getSetting("daily_reward_amount","1000");
-  const games=await getSetting("games_enabled","true");
-  const msg="🛠 پنل مدیریت DNW COIN\\n🎁 جایزه: "+amount+" کوین\\n⏱ فاصله: "+interval+" دقیقه\\n🌅 روزانه: "+daily+" کوین\\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
-  const markup={inline_keyboard:[
-    [{text:"🎁 مبلغ جایزه",callback_data:"coinpanel:amount"},{text:"⏱ فاصله جایزه",callback_data:"coinpanel:interval"}],
-    [{text:"🌅 جایزه روزانه",callback_data:"coinpanel:daily"}],
-    [{text:games==="true"?"🔴 خاموش‌کردن بازی‌ها":"🟢 روشن‌کردن بازی‌ها",callback_data:"coinpanel:toggle"}],
-    [{text:"🔄 بروزرسانی",callback_data:"coinpanel:home"}]
-  ]};
-  return edit ? ctx.editMessageText(msg,{reply_markup:markup}) : ctx.reply(msg,{reply_markup:markup});
+  const amount=await getSetting("periodic_reward_amount","1000"), interval=await getSetting("periodic_reward_interval_minutes","2"), daily=await getSetting("daily_reward_amount","1000"), games=await getSetting("games_enabled","true");
+  const msg="🛠 پنل مدیریت DNW COIN\n🎁 جایزه: "+money(amount)+" کوین\n⏱ فاصله: "+interval+" دقیقه\n🌅 روزانه: "+money(daily)+" کوین\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
+  const kb={inline_keyboard:[[{text:"🎁 مبلغ جایزه",callback_data:"coinpanel:amount"},{text:"⏱ فاصله جایزه",callback_data:"coinpanel:interval"}],[{text:"🌅 جایزه روزانه",callback_data:"coinpanel:daily"}],[{text:"👥 لیست موجودی کاربران",callback_data:"coinusers:0"}],[{text:games==="true"?"🔴 خاموش‌کردن بازی‌ها":"🟢 روشن‌کردن بازی‌ها",callback_data:"coinpanel:toggle"}],[{text:"🔄 بروزرسانی",callback_data:"coinpanel:home"}]]};
+  return edit ? ctx.editMessageText(msg,{reply_markup:kb}) : ctx.reply(msg,{reply_markup:kb});
 }
-bot.hears(/^پنل کوین$/i,async ctx=>{
-  if(!isSuperOwner(ctx.from?.id)) return ctx.reply("⛔ فقط مدیر اصلی اجازه بازکردن پنل کوین را دارد.");
-  return renderCoinPanel(ctx);
-});
+async function renderCoinUsers(ctx,page=0) {
+  const size=10,offset=page*size;
+  const r=await pool.query("SELECT display_name,balance,is_infinite FROM users WHERE is_infinite=TRUE OR balance>0 ORDER BY is_infinite DESC,balance DESC,display_name ASC LIMIT $1 OFFSET $2",[size,offset]);
+  const c=await pool.query("SELECT COUNT(*)::int AS total FROM users WHERE is_infinite=TRUE OR balance>0");
+  const pages=Math.max(1,Math.ceil(c.rows[0].total/size));
+  const rows=r.rows.map((u,i)=>(offset+i+1)+". "+u.display_name+" — "+(u.is_infinite?"∞ بی‌نهایت":money(u.balance)+" کوین"));
+  const msg="👥 کاربران دارای کوین (بیشترین به کمترین)\n━━━━━━━━━━━━━━━━━━\n"+(rows.join("\n")||"کاربری با موجودی وجود ندارد.")+"\n━━━━━━━━━━━━━━━━━━\nصفحه "+(page+1)+" از "+pages;
+  const nav=[]; if(page>0)nav.push({text:"⬅️ قبلی",callback_data:"coinusers:"+(page-1)}); if(page+1<pages)nav.push({text:"بعدی ➡️",callback_data:"coinusers:"+(page+1)});
+  const keyboard=[]; if(nav.length)keyboard.push(nav); keyboard.push([{text:"🏠 بازگشت به پنل",callback_data:"coinpanel:home"}]);
+  return ctx.editMessageText(msg,{reply_markup:{inline_keyboard:keyboard}});
+}
+bot.hears(/^پنل کوین$/i,async ctx=>{ if(!isSuperOwner(ctx.from?.id))return ctx.reply("⛔ فقط مدیر اصلی اجازه بازکردن پنل کوین را دارد."); return renderCoinPanel(ctx); });
 bot.action(/^coinpanel:(home|amount|interval|daily|toggle)$/,async ctx=>{
-  if(!isSuperOwner(ctx.from?.id)) return ctx.answerCbQuery("⛔ فقط مدیر اصلی.",{show_alert:true});
+  if(!isSuperOwner(ctx.from?.id))return ctx.answerCbQuery("⛔ فقط مدیر اصلی.",{show_alert:true});
   const a=ctx.match[1]; await ctx.answerCbQuery();
-  if(a==="home") return renderCoinPanel(ctx,true);
-  if(a==="amount") return ctx.editMessageText("مبلغ جایزه را انتخاب کن:",{reply_markup:{inline_keyboard:[[{text:"۱۰",callback_data:"coinset:periodic_reward_amount:10"},{text:"۲۰",callback_data:"coinset:periodic_reward_amount:20"},{text:"۵۰",callback_data:"coinset:periodic_reward_amount:50"},{text:"۱۰۰",callback_data:"coinset:periodic_reward_amount:100"}],[{text:"بازگشت",callback_data:"coinpanel:home"}]]}});
-  if(a==="interval") return ctx.editMessageText("فاصله جایزه را انتخاب کن:",{reply_markup:{inline_keyboard:[[{text:"۵ دقیقه",callback_data:"coinset:periodic_reward_interval_minutes:5"},{text:"۱۰ دقیقه",callback_data:"coinset:periodic_reward_interval_minutes:10"},{text:"۱۵ دقیقه",callback_data:"coinset:periodic_reward_interval_minutes:15"},{text:"۳۰ دقیقه",callback_data:"coinset:periodic_reward_interval_minutes:30"}],[{text:"بازگشت",callback_data:"coinpanel:home"}]]}});
-  if(a==="daily") return ctx.editMessageText("جایزه روزانه را انتخاب کن:",{reply_markup:{inline_keyboard:[[{text:"۵۰۰",callback_data:"coinset:daily_reward_amount:500"},{text:"۱۰۰۰",callback_data:"coinset:daily_reward_amount:1000"},{text:"۲۰۰۰",callback_data:"coinset:daily_reward_amount:2000"},{text:"۵۰۰۰",callback_data:"coinset:daily_reward_amount:5000"}],[{text:"بازگشت",callback_data:"coinpanel:home"}]]}});
+  if(a==="home")return renderCoinPanel(ctx,true);
+  if(a==="amount"||a==="interval"||a==="daily"){
+    const keys={amount:"periodic_reward_amount",interval:"periodic_reward_interval_minutes",daily:"daily_reward_amount"};
+    const names={amount:"مبلغ جایزه دوره‌ای",interval:"فاصله جایزه به دقیقه",daily:"مبلغ جایزه روزانه"};
+    const sent=await ctx.telegram.sendMessage(ctx.chat.id,"✍️ "+names[a]+" را به‌صورت عدد دلخواه بفرست. مثال: 1000\nبرای لغو بنویس: لغو",{reply_markup:{force_reply:true,selective:true}});
+    pendingPanelInputs.set(String(ctx.from.id),{key:keys[a],chatId:String(ctx.chat.id),promptId:sent.message_id}); return;
+  }
   if(a==="toggle"){const old=await getSetting("games_enabled","true");await setSetting("games_enabled",old==="true"?"false":"true");return renderCoinPanel(ctx,true);}
 });
-bot.action(/^coinset:(periodic_reward_amount|periodic_reward_interval_minutes|daily_reward_amount):(\\d+)$/,async ctx=>{
-  if(!isSuperOwner(ctx.from?.id)) return ctx.answerCbQuery("⛔ فقط مدیر اصلی.",{show_alert:true});
-  const key=ctx.match[1],value=ctx.match[2];
-  const allowed={periodic_reward_amount:["10","20","50","100"],periodic_reward_interval_minutes:["5","10","15","30"],daily_reward_amount:["500","1000","2000","5000"]};
-  if(!allowed[key]?.includes(value)) return ctx.answerCbQuery("مقدار نامعتبر است.",{show_alert:true});
-  await setSetting(key,value); await ctx.answerCbQuery("ذخیره شد"); return renderCoinPanel(ctx,true);
+bot.action(/^coinusers:(\d+)$/,async ctx=>{if(!isSuperOwner(ctx.from?.id))return ctx.answerCbQuery("⛔ فقط مدیر اصلی.",{show_alert:true});await ctx.answerCbQuery();return renderCoinUsers(ctx,Number(ctx.match[1]));});
+bot.hears(/^(?:[0-9۰-۹٠-٩,٬،]+|لغو)$/i,async(ctx,next)=>{
+  const p=pendingPanelInputs.get(String(ctx.from?.id));
+  if(!p||p.chatId!==String(ctx.chat?.id)||Number(ctx.message?.reply_to_message?.message_id)!==Number(p.promptId))return next();
+  if(ctx.message.text==="لغو"){pendingPanelInputs.delete(String(ctx.from.id));return ctx.reply("تغییر تنظیمات لغو شد.");}
+  const raw=normalizeDigits(ctx.message.text).replace(/[,٬،]/g,"");
+  if(!/^\d{1,15}$/.test(raw))return ctx.reply("عدد معتبر نیست؛ دوباره تلاش کن.");
+  const n=BigInt(raw),isInterval=p.key==="periodic_reward_interval_minutes";
+  if(n<1n||n>(isInterval?10080n:1000000000000000n))return ctx.reply(isInterval?"فاصله باید بین ۱ تا ۱۰۰۸۰ دقیقه باشد.":"مبلغ باید بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ باشد.");
+  await setSetting(p.key,raw);pendingPanelInputs.delete(String(ctx.from.id));
+  await ctx.reply("✅ تنظیم ذخیره شد: "+money(raw)+(isInterval?" دقیقه":" کوین"));
+  return renderCoinPanel(ctx);
 });
-
 async function ownerAdjust(ctx, mode, amount) {
   if (!isOwner(ctx.from.id)) return;
   const target=replyTarget(ctx);
