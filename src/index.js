@@ -129,6 +129,7 @@ async function sendHelp(ctx) {
 bot.start(sendHelp);
 bot.command("help", sendHelp);
 bot.hears(/^راهنما$/i, sendHelp);
+bot.hears(/^راهنما\\s+کوین$/i, sendHelp);
 bot.catch((err, ctx) => {
   console.error("BOT HANDLER ERROR:", err.message);
   if (ctx?.chat) ctx.reply("⚠️ هنگام اجرای دستور خطایی رخ داد. دوباره تلاش کن.").catch(() => {});
