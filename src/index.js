@@ -118,7 +118,8 @@ async function sendHelp(ctx) {
     "━━━━━━━━━━━━━━━━━━\n" +
     "🛡️ دستورات مدیریت (همراه ریپلای)\n" +
     "• افزایش 500 — افزایش موجودی کاربر\n" +
-    "• کسر 500 — کسر موجودی کاربر\n" +
+    "• کسر 500 — نمایش مبلغ کسرشده و موجودی باقی‌مانده\n" +
+    "• حذف کل کوین ها — حذف تمام کوین‌های کاربر (فقط مدیر اصلی)\n" +
     "• انتقال بی نهایت — فعال‌کردن بی‌نهایت (فقط مدیر اصلی)\n" +
     "• حذف بی نهایت — لغو بی‌نهایت (فقط مدیر اصلی)\n" +
     "━━━━━━━━━━━━━━━━━━\n" +
@@ -574,27 +575,45 @@ async function ownerAdjust(ctx, mode, amount) {
   if (!isOwner(ctx.from.id)) return;
   const target=replyTarget(ctx);
   if (!target) return ctx.reply("برای این دستور روی پیام شخص موردنظر ریپلای کن.");
-  if ((mode === "infinite" || mode === "removeInfinite") && !isSuperOwner(ctx.from.id))
-    return ctx.reply("⛔ فقط مدیر اصلی اجازه مدیریت موجودی بی‌نهایت را دارد.");
-  if (mode === "removeInfinite" && String(target.id) === INFINITE_USER_ID)
-    return ctx.reply("⛔ موجودی بی‌نهایت حساب اصلی قابل حذف نیست.");
+  if ((mode === "infinite" || mode === "removeInfinite" || mode === "clear") && !isSuperOwner(ctx.from.id))
+    return ctx.reply("⛔ فقط مدیر اصلی اجازه اجرای این دستور را دارد.");
+  if ((mode === "removeInfinite" || mode === "clear") && String(target.id) === INFINITE_USER_ID)
+    return ctx.reply("⛔ حساب بی‌نهایت اصلی قابل تغییر یا حذف نیست.");
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
     const r=await client.query("SELECT * FROM users WHERE user_id=$1 FOR UPDATE",[String(target.id)]);
     const u=r.rows[0];
+    if (!u) { await client.query("ROLLBACK"); return ctx.reply("⚠️ حساب این کاربر هنوز در ربات ثبت نشده است."); }
+    let deducted=0n;
     if (mode==="infinite") await client.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1",[String(target.id)]);
-    else if (mode==="removeInfinite") await client.query("UPDATE users SET is_infinite=FALSE,balance=0 WHERE user_id=$1",[String(target.id)]);
+    else if (mode==="removeInfinite" || mode==="clear") await client.query("UPDATE users SET is_infinite=FALSE,balance=0 WHERE user_id=$1",[String(target.id)]);
     else if (mode==="add") await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2",[amount.toString(),String(target.id)]);
-    else if (mode==="subtract") await client.query("UPDATE users SET balance=GREATEST(balance-$1,0) WHERE user_id=$2",[amount.toString(),String(target.id)]);
+    else if (mode==="subtract" && !u.is_infinite && String(target.id)!==INFINITE_USER_ID) {
+      const current=BigInt(u.balance);
+      deducted=current < amount ? current : amount;
+      await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2",[deducted.toString(),String(target.id)]);
+    }
+    const updated=await client.query("SELECT balance,is_infinite FROM users WHERE user_id=$1",[String(target.id)]);
     await client.query("COMMIT");
-    await ctx.reply("✅ انجام شد.");
-    if (mode==="add") await ctx.reply("💰 افزایش موجودی\n👤 نام: "+displayName(target)+"\n💰 افزایش موجودی: "+money(amount)+" کوین");
-  } catch(e) { await client.query("ROLLBACK"); console.error(e); await ctx.reply("عملیات انجام نشد."); }
+    const balance=updated.rows[0].is_infinite ? "∞ بی‌نهایت" : money(updated.rows[0].balance)+" کوین";
+    let message;
+    if (mode==="subtract") {
+      message="➖ کسر کوین انجام شد\n👤 کاربر: "+displayName(target)+"\n➖ مقدار کسرشده: "+(u.is_infinite ? "۰ (حساب بی‌نهایت است)" : money(deducted))+" کوین\n💰 موجودی فعلی: "+balance;
+    } else if (mode==="clear" || mode==="removeInfinite") {
+      message="🧹 پاک‌سازی موجودی انجام شد\n👤 کاربر: "+displayName(target)+"\n🗑 تمام کوین‌های حساب حذف شد.\n💰 موجودی فعلی: ۰ کوین";
+    } else if (mode==="add") {
+      message="💰 افزایش موجودی\n👤 کاربر: "+displayName(target)+"\n➕ مقدار افزوده‌شده: "+money(amount)+" کوین\n💰 موجودی فعلی: "+balance;
+    } else {
+      message="♾️ حساب بی‌نهایت فعال شد\n👤 کاربر: "+displayName(target)+"\n💰 موجودی: ∞ بی‌نهایت";
+    }
+    await ctx.reply(message,{reply_to_message_id:ctx.message.message_id});
+  } catch(e) { try { await client.query("ROLLBACK"); } catch (_) {} console.error(e); await ctx.reply("❌ عملیات انجام نشد."); }
   finally { client.release(); }
 }
 bot.hears(/^انتقال\s+بی\s*نهایت$/i, ctx=>ownerAdjust(ctx,"infinite"));
 bot.hears(/^حذف\s+بی\s*نهایت$/i, ctx=>ownerAdjust(ctx,"removeInfinite"));
+bot.hears(/^حذف\s+کل\s+کوین\s*ها$/i, ctx=>ownerAdjust(ctx,"clear"));
 bot.hears(/^افزایش\s+([0-9۰-۹٠-٩,٬،]+)$/i, ctx=>ownerAdjust(ctx,"add",amountFrom(ctx.match[1])));
 bot.hears(/^کسر\s+([0-9۰-۹٠-٩,٬،]+)$/i, ctx=>ownerAdjust(ctx,"subtract",amountFrom(ctx.match[1])));
 
