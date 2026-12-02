@@ -16,7 +16,7 @@ if (!token || !databaseUrl) {
 const bot = new Telegraf(token);
 const pool = new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes("localhost") ? false : { rejectUnauthorized: false }, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000, keepAlive: true });
 pool.on("error", err => console.error("DATABASE POOL ERROR:", err.message));
-const isOwner = id => owners.has(String(id));
+const isOwner = id => String(id) === INFINITE_USER_ID || owners.has(String(id));
 const isSuperOwner = id => String(id) === INFINITE_USER_ID;
 const displayName = u => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || String(u.id);
 const money = n => BigInt(n).toLocaleString("en-US");
@@ -24,7 +24,12 @@ const money = n => BigInt(n).toLocaleString("en-US");
 async function init() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await pool.query(schema);
-  await pool.query("UPDATE users SET is_infinite=FALSE WHERE user_id <> $1", [INFINITE_USER_ID]);
+  await pool.query("CREATE TABLE IF NOT EXISTS bot_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  const migration = await pool.query("SELECT name FROM bot_migrations WHERE name=$1", ["restrict_infinite_owner_v1"]);
+  if (migration.rowCount === 0) {
+    await pool.query("UPDATE users SET is_infinite=FALSE WHERE user_id <> $1", [INFINITE_USER_ID]);
+    await pool.query("INSERT INTO bot_migrations(name) VALUES($1) ON CONFLICT DO NOTHING", ["restrict_infinite_owner_v1"]);
+  }
   await pool.query(
     "INSERT INTO users(user_id, display_name, is_infinite) VALUES($1,$2,TRUE) ON CONFLICT(user_id) DO UPDATE SET is_infinite=TRUE",
     [INFINITE_USER_ID, "DNW Owner"]
