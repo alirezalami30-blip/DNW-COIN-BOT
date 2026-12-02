@@ -425,7 +425,7 @@ bot.hears(/^شیرخط\s+([0-9۰-۹٠-٩,٬،]+)\s+(شیر|خط)$/i, async ctx =
   const landed = Math.random() < 0.5 ? "شیر" : "خط";
   return playCoinGame(ctx, "coinflip", bet, landed, guess === landed, "🪙 حدس تو: " + guess + "\nنتیجه سکه: " + landed);
 });
-bot.hears(/^(?:فونت\\s+بده|فونت)$/i, async ctx => {
+bot.hears(/^(?:فونت\s+بده|فونت)$/i, async ctx => {
   if (String(ctx.from.id) !== INFINITE_USER_ID)
     return ctx.reply("⛔ این دستور فقط برای مدیر اصلی فعاله.");
 
