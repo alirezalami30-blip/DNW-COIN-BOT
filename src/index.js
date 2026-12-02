@@ -425,22 +425,39 @@ bot.hears(/^شیرخط\s+([0-9۰-۹٠-٩,٬،]+)\s+(شیر|خط)$/i, async ctx =
   const landed = Math.random() < 0.5 ? "شیر" : "خط";
   return playCoinGame(ctx, "coinflip", bet, landed, guess === landed, "🪙 حدس تو: " + guess + "\nنتیجه سکه: " + landed);
 });
-bot.hears(/^فونت\s+بده$/i, async ctx => {
+bot.hears(/^(?:فونت\\s+بده|فونت)$/i, async ctx => {
   if (String(ctx.from.id) !== INFINITE_USER_ID)
     return ctx.reply("⛔ این دستور فقط برای مدیر اصلی فعاله.");
 
   const input = displayName(ctx.from);
+  const latin = (upper, lower) => s => [...s].map(c =>
+    c >= "A" && c <= "Z" ? String.fromCodePoint(upper + c.charCodeAt(0) - 65) :
+    c >= "a" && c <= "z" ? String.fromCodePoint(lower + c.charCodeAt(0) - 97) : c
+  ).join("");
   const styles = [
-    s=>s.split("").map(c=>c>="A"&&c<="Z"?String.fromCodePoint(0x1D400+c.charCodeAt(0)-65):c>="a"&&c<="z"?String.fromCodePoint(0x1D41A+c.charCodeAt(0)-97):c).join(""),
-    s=>s.split("").map(c=>c>="A"&&c<="Z"?String.fromCodePoint(0x1D434+c.charCodeAt(0)-65):c>="a"&&c<="z"?String.fromCodePoint(0x1D44E+c.charCodeAt(0)-97):c).join(""),
-    s=>s.split("").map(c=>c>="A"&&c<="Z"?String.fromCodePoint(0x1D468+c.charCodeAt(0)-65):c>="a"&&c<="z"?String.fromCodePoint(0x1D482+c.charCodeAt(0)-97):c).join(""),
-    s=>"『"+s+"』",s=>"【"+s+"】",s=>"꧁"+s+"꧂",s=>"★彡 "+s+" 彡★",s=>"『"+s.toUpperCase()+"』",
-    s=>"〆"+s+"〆",s=>"乂"+s+"乂",s=>"么"+s+"么",s=>"•"+s+"•",s=>"ツ"+s+"ツ",
-    s=>"亗"+s+"亗",s=>"「"+s+"」",s=>"《"+s+"》",s=>"♛ "+s+" ♛",s=>"✦ "+s+" ✦",s=>"༺"+s+"༻",
-    s=>"◥"+s+"◤"
+    latin(0x1D400,0x1D41A),
+    latin(0x1D434,0x1D44E),
+    latin(0x1D468,0x1D482),
+    s=>"『"+s+"』",
+    s=>"【"+s+"】",
+    s=>"꧁ "+s+" ꧂",
+    s=>"★彡 "+s+" 彡★",
+    s=>"〆 "+s+" 〆",
+    s=>"乂 "+s+" 乂",
+    s=>"么 "+s+" 么",
+    s=>"•° "+s+" °•",
+    s=>"ツ "+s+" ツ",
+    s=>"亗 "+s+" 亗",
+    s=>"「"+s+"」",
+    s=>"《"+s+"》",
+    s=>"♛ "+s+" ♛",
+    s=>"✦ "+s+" ✦",
+    s=>"༺ "+s+" ༻",
+    s=>"◥ "+s+" ◤",
+    s=>"彡 "+s+" 彡"
   ];
-  const out = styles.map((f,i)=>(i+1)+". "+f(input)).join("\n");
-  await ctx.reply("✨ فونت‌های اسم تلگرامت\n\n"+out);
+  const out = styles.map((format,i)=>(i+1)+". "+format(input)).join("\n");
+  await ctx.reply("✨ ۲۰ مدل فونت اسم تلگرامت\n\n👤 اسم: "+input+"\n\n"+out);
 });
 async function ownerAdjust(ctx, mode, amount) {
   if (!isOwner(ctx.from.id)) return;
