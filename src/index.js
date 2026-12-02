@@ -283,22 +283,24 @@ async function playCoinGame(ctx, game, bet, outcome, won, detail) {
     await client.query("BEGIN");
     const locked = await client.query("SELECT balance,is_infinite FROM users WHERE user_id=$1 FOR UPDATE", [String(ctx.from.id)]);
     const user = locked.rows[0];
-    if (!user || user.is_infinite) throw new Error("INFINITE");
-    if (BigInt(user.balance) < bet) throw new Error("INSUFFICIENT");
-    await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2", [bet.toString(), String(ctx.from.id)]);
-    if (won) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [(bet * 2n).toString(), String(ctx.from.id)]);
+    if (!user) throw new Error("NO_USER");
+    if (!user.is_infinite && BigInt(user.balance) < bet) throw new Error("INSUFFICIENT");
+    if (!user.is_infinite) {
+      await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2", [bet.toString(), String(ctx.from.id)]);
+      if (won) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [(bet * 2n).toString(), String(ctx.from.id)]);
+    }
     await client.query("INSERT INTO game_log(user_id,game,bet,result,net) VALUES($1,$2,$3,$4,$5)", [String(ctx.from.id), game, bet.toString(), outcome, (won ? bet : -bet).toString()]);
-    const updated = await client.query("SELECT balance FROM users WHERE user_id=$1", [String(ctx.from.id)]);
+    const updated = await client.query("SELECT balance,is_infinite FROM users WHERE user_id=$1", [String(ctx.from.id)]);
     await client.query("COMMIT");
     const message = (won ? "🎉 بردی!" : "😅 این دست را باختی!") + "\n" + detail +
       "\n💵 شرط: " + money(bet) + " کوین" +
       (won ? "\n🏆 دریافتی: " + money(bet * 2n) + " کوین" : "\n❌ شرط از دست رفت.") +
-      "\n💰 موجودی: " + money(updated.rows[0].balance) + " کوین";
+      "\n💰 موجودی: " + (updated.rows[0].is_infinite ? "♾️ بی‌نهایت" : money(updated.rows[0].balance) + " کوین");
     return ctx.reply(message, { reply_to_message_id: ctx.message.message_id });
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch (_) {}
-    if (error.message === "INSUFFICIENT") return ctx.reply("❌ موجودی کافی برای این شرط نداری.", { reply_to_message_id: ctx.message.message_id });
-    if (error.message === "INFINITE") return ctx.reply("⚠️ بازی برای حساب بی‌نهایت فعال نیست.", { reply_to_message_id: ctx.message.message_id });
+    if (error.message === "INSUFFICIENT") return ctx.reply("❌ مبلغ شرط نمی‌تواند بیشتر از موجودی‌ات باشد.", { reply_to_message_id: ctx.message.message_id });
+    if (error.message === "NO_USER") return ctx.reply("⚠️ ابتدا /start را برای ربات بفرست.", { reply_to_message_id: ctx.message.message_id });
     console.error("GAME ERROR:", error);
     return ctx.reply("❌ بازی انجام نشد؛ دوباره تلاش کن.", { reply_to_message_id: ctx.message.message_id });
   } finally { client.release(); }
