@@ -12,3 +12,9 @@ CREATE TABLE IF NOT EXISTS transfer_log (
   amount BIGINT NOT NULL CHECK (amount > 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS periodic_rewards (
+  period_key BIGINT PRIMARY KEY,
+  user_id BIGINT NOT NULL,
+  claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
