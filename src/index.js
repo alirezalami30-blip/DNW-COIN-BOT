@@ -326,6 +326,7 @@ async function playCoinGame(ctx, game, bet, outcome, won, detail, payoutMultipli
   } finally { client.release(); }
 }
 bot.hears(/^تاس\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
+  if ((await getSetting("games_enabled","true")) !== "true") return ctx.reply("🎮 بازی‌ها فعلاً غیرفعال هستند.");
   if (ctx.message?.sender_chat) return ctx.reply("⚠️ برای ساخت چالش تاس باید با حساب شخصی خودت پیام بدهی؛ تلگرام هویت مدیر ناشناس را به ربات نمی‌دهد.");
   const bet = amountFrom(ctx.match[1]);
   if (!bet || bet > 4611686018427387903n) return ctx.reply("روش بازی: تاس 100\nمبلغ شرط باید معتبر باشد.", { reply_to_message_id: ctx.message.message_id });
