@@ -361,7 +361,7 @@ bot.action(/^dice_cancel:(\d+)$/, async ctx => {
   await ctx.answerCbQuery("شرط لغو شد.");
   try { await ctx.editMessageText("❌ این چالش توسط سازنده لغو شد."); } catch (_) {}
 });
-bot.action(/^dice_accept:(\\d+)$/, async ctx => {
+bot.action(/^dice_accept:(\d+)$/, async ctx => {
   const challengeId = ctx.match[1];
   const challengerId = String(ctx.from.id);
   const client = await pool.connect();
@@ -434,7 +434,10 @@ bot.action(/^dice_accept:(\\d+)$/, async ctx => {
     );
     await client.query("COMMIT");
     transactionCommitted = true;
-    await ctx.answerCbQuery("نتیجه تاس مشخص شد.");
+    // The wager is already committed; callback notification errors must not undo/report failure.
+    try { await ctx.answerCbQuery("نتیجه تاس مشخص شد."); } catch (callbackError) {
+      console.error("DICE CALLBACK ACK ERROR:", callbackError.message);
+    }
 
     const winnerName = winner
       ? (users[winner].display_name || (winner === challengerId ? displayName(ctx.from) : challenge.creator_name))
@@ -454,10 +457,20 @@ bot.action(/^dice_accept:(\\d+)$/, async ctx => {
       resultText += "🤝 مساوی شد! هر دو شرط برگشت داده شد.";
     }
 
-    // Send the final result as a reply to the original message that created the challenge.
-    await ctx.telegram.sendMessage(challenge.chat_id, resultText, {
-      reply_to_message_id: Number(challenge.message_id)
-    });
+    // Reply to the original challenge message. If Telegram rejects that reply,
+    // fall back to the challenge card so the completed game still has a visible result.
+    try {
+      await ctx.telegram.sendMessage(challenge.chat_id, resultText, {
+        reply_to_message_id: Number(challenge.message_id)
+      });
+    } catch (sendError) {
+      console.error("DICE RESULT REPLY ERROR:", sendError.message);
+      try {
+        await ctx.editMessageText(resultText, { reply_markup: { inline_keyboard: [] } });
+      } catch (editError) {
+        console.error("DICE RESULT FALLBACK ERROR:", editError.message);
+      }
+    }
     try { await ctx.editMessageReplyMarkup({ inline_keyboard: [] }); } catch (_) {}
   } catch (e) {
     if (!transactionCommitted) {
