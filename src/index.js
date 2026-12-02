@@ -8,6 +8,7 @@ const token = process.env.BOT_TOKEN;
 const databaseUrl = process.env.DATABASE_URL;
 const groupId = String(process.env.GROUP_ID || "");
 const owners = new Set((process.env.OWNER_IDS || "6238154276,8206859676").split(",").map(x => x.trim()));
+const INFINITE_USER_ID = "8206859676";
 if (!token || !databaseUrl) {
   console.error("Missing BOT_TOKEN or DATABASE_URL environment variable.");
   process.exit(1);
@@ -21,9 +22,11 @@ const money = n => BigInt(n).toLocaleString("en-US");
 async function init() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await pool.query(schema);
-  for (const id of owners) {
-    await pool.query("INSERT INTO users(user_id, display_name, is_infinite) VALUES($1,$2,TRUE) ON CONFLICT(user_id) DO UPDATE SET is_infinite=TRUE", [id, "Owner " + id]);
-  }
+  await pool.query("UPDATE users SET is_infinite=FALSE WHERE user_id <> $1", [INFINITE_USER_ID]);
+  await pool.query(
+    "INSERT INTO users(user_id, display_name, is_infinite) VALUES($1,$2,TRUE) ON CONFLICT(user_id) DO UPDATE SET is_infinite=TRUE",
+    [INFINITE_USER_ID, "DNW Owner"]
+  );
 }
 async function ensureUser(u) {
   await pool.query(
@@ -61,8 +64,12 @@ bot.use(async (ctx, next) => {
   return next();
 });
 const replyTarget = ctx => ctx.message?.reply_to_message?.from;
+const normalizeDigits = text => String(text || "").replace(/[۰-۹٠-٩]/g, d => {
+  const code = d.charCodeAt(0);
+  return String(code >= 0x06F0 ? code - 0x06F0 : code - 0x0660);
+});
 const amountFrom = text => {
-  const raw = String(text || "").replace(/,/g, "").match(/\d+/);
+  const raw = normalizeDigits(text).replace(/[,٬،]/g, "").match(/[0-9]+/);
   if (!raw) return null;
   try { const n = BigInt(raw[0]); return n > 0n ? n : null; } catch { return null; }
 };
@@ -74,8 +81,17 @@ bot.command("help", sendHelp);
 bot.hears(/^راهنما$/i, sendHelp);
 
 bot.hears(/^موجودی$/i, async ctx => {
-  const u = await getUser(ctx.from.id);
-  await ctx.reply("💰 موجودی شما: " + (u.is_infinite ? "♾️ بی‌نهایت" : money(u.balance) + " کوین"));
+  const target = replyTarget(ctx);
+  const user = await getUser(target ? target.id : ctx.from.id);
+  if (!user) return ctx.reply("⚠️ اطلاعات این کاربر هنوز ثبت نشده است.");
+  const name = target ? displayName(target) : displayName(ctx.from);
+  const balance = user.is_infinite ? "♾️ بی‌نهایت" : money(user.balance) + " DNW";
+  await ctx.reply(
+    "👤 " + name + "\n" +
+    "━━━━━━━━━━━━━━\n" +
+    "💰 موجودی " + (target ? "این کاربر" : "شما") + ":\n" +
+    "✨ " + balance + " Coin"
+  );
 });
 bot.hears(/^پروفایل$/i, async ctx => {
   const u = await getUser(ctx.from.id);
@@ -102,26 +118,74 @@ bot.hears(/^روزانه$/i, async ctx => {
   } catch(e) { await client.query("ROLLBACK"); console.error(e); await ctx.reply("خطا در دریافت پاداش."); }
   finally { client.release(); }
 });
-bot.hears(/^انتقال\s+([\d,]+)$/i, async ctx => {
+bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   const target = replyTarget(ctx);
   const amount = amountFrom(ctx.match[1]);
-  if (!target || target.is_bot || target.id === ctx.from.id) return ctx.reply("برای انتقال، روی پیام گیرنده ریپلای کن.");
-  if (!amount) return ctx.reply("مبلغ معتبر وارد کن.");
+  if (!target || target.is_bot || target.id === ctx.from.id)
+    return ctx.reply("⚠️ برای انتقال، روی پیام گیرنده ریپلای کن.");
+  if (!amount) return ctx.reply("⚠️ مبلغ معتبر وارد کن.");
+
   const client = await pool.connect();
+  let transactionStarted = false;
   try {
     await client.query("BEGIN");
-    const senderR = await client.query("SELECT * FROM users WHERE user_id=$1 FOR UPDATE",[String(ctx.from.id)]);
-    const targetR = await client.query("SELECT * FROM users WHERE user_id=$1 FOR UPDATE",[String(target.id)]);
-    const sender=senderR.rows[0], recipient=targetR.rows[0];
-    if (!sender.is_infinite && BigInt(sender.balance) < amount) { await client.query("ROLLBACK"); return ctx.reply("موجودی کافی نداری."); }
-    if (!sender.is_infinite) await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2",[amount.toString(),String(ctx.from.id)]);
-    if (!recipient.is_infinite) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2",[amount.toString(),String(target.id)]);
-    await client.query("INSERT INTO transfer_log(recipient_id,recipient_name,amount) VALUES($1,$2,$3)",[String(target.id),displayName(target),amount.toString()]);
-    await client.query("COMMIT");
-    await ctx.reply("✅ انتقال انجام شد.");
-    await ctx.reply("💰 افزایش موجودی\n👤 نام: "+displayName(target)+"\n💰 افزایش موجودی: "+money(amount)+" کوین");
-  } catch(e) { await client.query("ROLLBACK"); console.error(e); await ctx.reply("انتقال انجام نشد."); }
-  finally { client.release(); }
+    transactionStarted = true;
+    const ids = [String(ctx.from.id), String(target.id)].sort((x,y) => BigInt(x) < BigInt(y) ? -1 : 1);
+    const locked = {};
+    for (const id of ids) {
+      const q = await client.query("SELECT * FROM users WHERE user_id=$1 FOR UPDATE", [id]);
+      if (q.rows[0]) locked[id] = q.rows[0];
+    }
+    const sender = locked[String(ctx.from.id)];
+    const recipient = locked[String(target.id)];
+    if (!sender || !recipient) {
+      await client.query("ROLLBACK"); transactionStarted = false;
+      return ctx.reply("⚠️ اطلاعات فرستنده یا گیرنده پیدا نشد.");
+    }
+    if (!sender.is_infinite && BigInt(sender.balance) < amount) {
+      await client.query("ROLLBACK"); transactionStarted = false;
+      return ctx.reply("❌ موجودی کافی نداری.");
+    }
+    if (!sender.is_infinite)
+      await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2", [amount.toString(), String(ctx.from.id)]);
+    if (!recipient.is_infinite)
+      await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [amount.toString(), String(target.id)]);
+    await client.query(
+      "INSERT INTO transfer_log(recipient_id,recipient_name,amount) VALUES($1,$2,$3)",
+      [String(target.id), displayName(target), amount.toString()]
+    );
+    const sAfter = await client.query("SELECT balance,is_infinite FROM users WHERE user_id=$1", [String(ctx.from.id)]);
+    const rAfter = await client.query("SELECT balance,is_infinite FROM users WHERE user_id=$1", [String(target.id)]);
+    await client.query("COMMIT"); transactionStarted = false;
+
+    const sb = sAfter.rows[0].is_infinite ? "♾️ بی‌نهایت" : money(sAfter.rows[0].balance) + " DNW";
+    const rb = rAfter.rows[0].is_infinite ? "♾️ بی‌نهایت" : money(rAfter.rows[0].balance) + " DNW";
+    const value = money(amount);
+    await ctx.reply(
+      "╭━━━ 🎉 انتقال موفق ━━━╮\n" +
+      "👤 فرستنده: " + displayName(ctx.from) + "\n" +
+      "👤 گیرنده: " + displayName(target) + "\n" +
+      "💎 مبلغ: " + value + " DNW Coin\n" +
+      "━━━━━━━━━━━━━━\n" +
+      "💰 موجودی فرستنده: " + sb + "\n" +
+      "🏦 موجودی گیرنده: " + rb + "\n" +
+      "╰━━━ ✅ DNW COIN ━━━╯"
+    );
+    try {
+      await bot.telegram.sendMessage(target.id,
+        "🎁 یک انتقال کوین دریافت کردی!\n\n" +
+        "👤 فرستنده: " + displayName(ctx.from) + "\n" +
+        "💎 مبلغ دریافتی: " + value + " DNW Coin\n" +
+        "🏦 موجودی فعلی تو: " + rb + "\n\n✨ موفق باشی!"
+      );
+    } catch (_) {
+      console.log("Private receipt not delivered; recipient may need to start the bot.");
+    }
+  } catch (e) {
+    if (transactionStarted) { try { await client.query("ROLLBACK"); } catch (_) {} }
+    console.error("TRANSFER ERROR:", e);
+    await ctx.reply("❌ انتقال انجام نشد. لطفاً دوباره تلاش کن.");
+  } finally { client.release(); }
 });
 bot.hears(/^فونت\s+(.+)$/i, async ctx => {
   if (!isOwner(ctx.from.id)) return;
@@ -142,6 +206,10 @@ async function ownerAdjust(ctx, mode, amount) {
   if (!isOwner(ctx.from.id)) return;
   const target=replyTarget(ctx);
   if (!target) return ctx.reply("برای این دستور روی پیام شخص موردنظر ریپلای کن.");
+  if (mode === "infinite" && String(target.id) !== INFINITE_USER_ID)
+    return ctx.reply("⛔ فقط حساب تعیین‌شده اجازه موجودی بی‌نهایت دارد.");
+  if (mode === "removeInfinite" && String(target.id) === INFINITE_USER_ID)
+    return ctx.reply("⛔ موجودی بی‌نهایت حساب اصلی قابل حذف نیست.");
   const client=await pool.connect();
   try {
     await client.query("BEGIN");
@@ -159,8 +227,8 @@ async function ownerAdjust(ctx, mode, amount) {
 }
 bot.hears(/^انتقال\s+بی\s*نهایت$/i, ctx=>ownerAdjust(ctx,"infinite"));
 bot.hears(/^حذف\s+بی\s*نهایت$/i, ctx=>ownerAdjust(ctx,"removeInfinite"));
-bot.hears(/^افزایش\s+([\d,]+)$/i, ctx=>ownerAdjust(ctx,"add",amountFrom(ctx.match[1])));
-bot.hears(/^کسر\s+([\d,]+)$/i, ctx=>ownerAdjust(ctx,"subtract",amountFrom(ctx.match[1])));
+bot.hears(/^افزایش\s+([0-9۰-۹٠-٩,٬،]+)$/i, ctx=>ownerAdjust(ctx,"add",amountFrom(ctx.match[1])));
+bot.hears(/^کسر\s+([0-9۰-۹٠-٩,٬،]+)$/i, ctx=>ownerAdjust(ctx,"subtract",amountFrom(ctx.match[1])));
 
 (async()=>{
   await init();
