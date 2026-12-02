@@ -18,7 +18,10 @@ const pool = new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes
 pool.on("error", err => console.error("DATABASE POOL ERROR:", err.message));
 const isOwner = id => String(id) === INFINITE_USER_ID || owners.has(String(id));
 const isSuperOwner = id => String(id) === INFINITE_USER_ID;
-const isInfiniteAccount = (id, user) => String(id) === INFINITE_USER_ID || user?.is_infinite === true;
+const isInfiniteAccount = (id, user) => {
+  const flag = user?.is_infinite;
+  return String(id) === INFINITE_USER_ID || flag === true || flag === "true" || flag === "t" || flag === 1;
+};
 const displayName = u => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || String(u.id);
 const money = n => BigInt(n).toLocaleString("en-US");
 
@@ -37,6 +40,8 @@ async function init() {
     "INSERT INTO users(user_id, display_name, is_infinite) VALUES($1,$2,TRUE) ON CONFLICT(user_id) DO UPDATE SET is_infinite=TRUE",
     [INFINITE_USER_ID, "DNW Owner"]
   );
+  // Keep the primary account's infinite flag authoritative in the database.
+  await pool.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1", [INFINITE_USER_ID]);
 }
 async function ensureUser(u) {
   await pool.query(
@@ -132,7 +137,7 @@ bot.hears(/^موجودی$/i, async ctx => {
   const user = await getUser(target ? target.id : ctx.from.id);
   if (!user) return replyToCommand(ctx, "⚠️ اطلاعات این کاربر هنوز ثبت نشده است.");
   const name = target ? displayName(target) : displayName(ctx.from);
-  const balance = user.is_infinite ? "♾️ بی‌نهایت" : money(user.balance) + " DNW";
+  const balance = user.is_infinite ? "∞ بی‌نهایت" : money(user.balance) + " DNW";
   await replyToCommand(ctx, 
     "👤 " + name + "\n" +
     "━━━━━━━━━━━━━━\n" +
@@ -142,11 +147,11 @@ bot.hears(/^موجودی$/i, async ctx => {
 });
 bot.hears(/^پروفایل$/i, async ctx => {
   const u = await getUser(ctx.from.id);
-  await ctx.reply("👤 " + displayName(ctx.from) + "\n💰 موجودی: " + (u.is_infinite ? "♾️ بی‌نهایت" : money(u.balance) + " کوین"));
+  await ctx.reply("👤 " + displayName(ctx.from) + "\n💰 موجودی: " + (u.is_infinite ? "∞ بی‌نهایت" : money(u.balance) + " کوین"));
 });
 bot.hears(/^رتبه$|^ثروتمندان$/i, async ctx => {
   const r = await pool.query("SELECT display_name,balance,is_infinite FROM users WHERE is_infinite=TRUE OR balance>0 ORDER BY is_infinite DESC,balance DESC LIMIT 10");
-  const lines = r.rows.map((u,i) => (i+1)+". "+u.display_name+" — "+(u.is_infinite ? "♾️" : money(u.balance)+" کوین"));
+  const lines = r.rows.map((u,i) => (i+1)+". "+u.display_name+" — "+(u.is_infinite ? "∞" : money(u.balance)+" کوین"));
   await ctx.reply("🏆 ۱۰ نفر برتر گروه\n\n"+(lines.join("\n") || "هنوز اطلاعاتی ثبت نشده است."));
 });
 bot.hears(/^جایزه$/i, async ctx => {
@@ -173,7 +178,7 @@ bot.hears(/^جایزه$/i, async ctx => {
     );
     await client.query("DELETE FROM periodic_rewards WHERE claimed_at < NOW() - INTERVAL '7 days'");
     await client.query("COMMIT"); started = false;
-    const balance = updated.rows[0].is_infinite ? "♾️ بی‌نهایت" : money(updated.rows[0].balance) + " کوین";
+    const balance = updated.rows[0].is_infinite ? "∞ بی‌نهایت" : money(updated.rows[0].balance) + " کوین";
     await ctx.reply("🎉 برنده جایزه این دوره شدی!\n💎 جایزه: ۲۰ کوین\n💰 موجودی فعلی: " + balance);
   } catch (e) {
     if (started) { try { await client.query("ROLLBACK"); } catch (_) {} }
@@ -187,7 +192,7 @@ bot.hears(/^روزانه$/i, async ctx => {
     await client.query("BEGIN");
     const r = await client.query("SELECT * FROM users WHERE user_id=$1 FOR UPDATE",[String(ctx.from.id)]);
     const u = r.rows[0];
-    if (u.is_infinite) { await client.query("COMMIT"); return ctx.reply("♾️ موجودی شما بی‌نهایت است."); }
+    if (u.is_infinite) { await client.query("COMMIT"); return ctx.reply("∞ موجودی شما بی‌نهایت است."); }
     if (u.last_daily_at && Date.now()-new Date(u.last_daily_at).getTime() < 86400000) {
       await client.query("ROLLBACK"); return ctx.reply("پاداش روزانه را قبلاً دریافت کردی. فردا دوباره امتحان کن.");
     }
@@ -248,8 +253,8 @@ bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
 
     const senderAfter = byId[String(ctx.from.id)];
     const recipientAfter = byId[String(target.id)];
-    const senderBalance = senderAfter.is_infinite ? "♾️ بی‌نهایت" : money(senderAfter.balance) + " کوین";
-    const recipientBalance = recipientAfter.is_infinite ? "♾️ بی‌نهایت" : money(recipientAfter.balance) + " کوین";
+    const senderBalance = senderAfter.is_infinite ? "∞ بی‌نهایت" : money(senderAfter.balance) + " کوین";
+    const recipientBalance = recipientAfter.is_infinite ? "∞ بی‌نهایت" : money(recipientAfter.balance) + " کوین";
     const amountText = money(amount);
     try { await ctx.reply(
       "╭━━━ 💸 انتقال موفق ━━━╮\n" +
@@ -297,7 +302,7 @@ async function playCoinGame(ctx, game, bet, outcome, won, detail) {
     const message = (won ? "🎉 بردی!" : "😅 این دست را باختی!") + "\n" + detail +
       "\n💵 شرط: " + money(bet) + " کوین" +
       (won ? "\n🏆 دریافتی: " + money(bet * 2n) + " کوین" : "\n❌ شرط از دست رفت.") +
-      "\n💰 موجودی: " + (updated.rows[0].is_infinite ? "♾️ بی‌نهایت" : money(updated.rows[0].balance) + " کوین");
+      "\n💰 موجودی: " + (updated.rows[0].is_infinite ? "∞ بی‌نهایت" : money(updated.rows[0].balance) + " کوین");
     return ctx.reply(message, { reply_to_message_id: ctx.message.message_id });
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch (_) {}
@@ -316,7 +321,7 @@ bot.hears(/^تاس\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   try {
     await creatorClient.query("BEGIN");
     const check = await creatorClient.query(
-      "SELECT balance,is_infinite FROM users WHERE user_id=$1 FOR UPDATE", [id]
+      "SELECT balance,(COALESCE(is_infinite,FALSE) OR user_id=$2::BIGINT) AS is_infinite FROM users WHERE user_id=$1 FOR UPDATE", [id, INFINITE_USER_ID]
     );
     const creator = check.rows[0];
     if (!creator) {
@@ -367,7 +372,10 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
     const challenge = c.rows[0];
     if (String(challenge.creator_id) === challengerId) throw new Error("SELF");
     const ids = [String(challenge.creator_id), challengerId].sort();
-    const locked = await client.query("SELECT user_id,balance,is_infinite,display_name FROM users WHERE user_id=ANY($1::bigint[]) ORDER BY user_id FOR UPDATE", [ids]);
+    const locked = await client.query(
+      "SELECT user_id,balance,(COALESCE(is_infinite,FALSE) OR user_id=$2::BIGINT) AS is_infinite,display_name FROM users WHERE user_id=ANY($1::bigint[]) ORDER BY user_id FOR UPDATE",
+      [ids, INFINITE_USER_ID]
+    );
     if (locked.rowCount !== 2) throw new Error("USER");
     const users = Object.fromEntries(locked.rows.map(u => [String(u.user_id), u]));
     const bet = BigInt(challenge.bet);
@@ -405,7 +413,7 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
       SELF:"نمی‌توانی چالش خودت را قبول کنی!",
       USER:"اطلاعات یکی از بازیکنان پیدا نشد.",
       FUNDS_CREATOR:"موجودی سازنده چالش برای این شرط کافی نیست؛ او باید دوباره شرط را با مبلغی کمتر ثبت کند.",
-      FUNDS_CHALLENGER:"موجودی شما برای قبول این شرط کافی نیست."
+      FUNDS_CHALLENGER:"موجودی شما برای قبول این شرط کافی نیست. وضعیت حساب در دیتابیس: " + (users[challengerId]?.is_infinite ? "بی‌نهایت" : "عادی") + " | موجودی ثبت‌شده: " + money(users[challengerId]?.balance || 0) + " کوین."
     };
     await ctx.answerCbQuery(msgs[e.message] || "خطا در اجرای چالش", {show_alert:true});
   } finally { client.release(); }
