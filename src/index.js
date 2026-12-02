@@ -597,17 +597,26 @@ async function ownerAdjust(ctx, mode, amount) {
     const updated=await client.query("SELECT balance,is_infinite FROM users WHERE user_id=$1",[String(target.id)]);
     await client.query("COMMIT");
     const balance=updated.rows[0].is_infinite ? "∞ بی‌نهایت" : money(updated.rows[0].balance)+" کوین";
+    const actor=displayName(ctx.from);
     let message;
+    let privateMessage;
     if (mode==="subtract") {
-      message="➖ کسر کوین انجام شد\n👤 کاربر: "+displayName(target)+"\n➖ مقدار کسرشده: "+(u.is_infinite ? "۰ (حساب بی‌نهایت است)" : money(deducted))+" کوین\n💰 موجودی فعلی: "+balance;
+      const cut=u.is_infinite ? "۰ (حساب بی‌نهایت است)" : money(deducted);
+      message="➖ کسر کوین انجام شد\n👤 کاربر: "+displayName(target)+"\n➖ مقدار کسرشده: "+cut+" کوین\n💰 موجودی فعلی: "+balance;
+      privateMessage="➖ از موجودی حسابت کوین کسر شد.\n\n👤 انجام‌دهنده: "+actor+"\n➖ مقدار کسرشده: "+cut+" کوین\n💰 موجودی فعلی: "+balance;
     } else if (mode==="clear" || mode==="removeInfinite") {
       message="🧹 پاک‌سازی موجودی انجام شد\n👤 کاربر: "+displayName(target)+"\n🗑 تمام کوین‌های حساب حذف شد.\n💰 موجودی فعلی: ۰ کوین";
+      privateMessage="🧹 موجودی حسابت پاک‌سازی شد.\n\n👤 انجام‌دهنده: "+actor+"\n🗑 تمام کوین‌ها حذف شدند.\n💰 موجودی فعلی: ۰ کوین";
     } else if (mode==="add") {
       message="💰 افزایش موجودی\n👤 کاربر: "+displayName(target)+"\n➕ مقدار افزوده‌شده: "+money(amount)+" کوین\n💰 موجودی فعلی: "+balance;
+      privateMessage="🎁 به حسابت کوین هدیه داده شد!\n\n👤 فرستنده: "+actor+"\n💎 مقدار هدیه: "+money(amount)+" کوین\n💰 موجودی فعلی: "+balance;
     } else {
       message="♾️ حساب بی‌نهایت فعال شد\n👤 کاربر: "+displayName(target)+"\n💰 موجودی: ∞ بی‌نهایت";
+      privateMessage="🎁 تبریک! از طرف "+actor+" به حسابت کوین بی‌نهایت هدیه داده شد!\n\n💎 هدیه: ∞ بی‌نهایت کوین\n💰 موجودی فعلی: ∞ بی‌نهایت";
     }
     await ctx.reply(message,{reply_to_message_id:ctx.message.message_id});
+    try { await bot.telegram.sendMessage(target.id,privateMessage); }
+    catch (notifyError) { console.log("Private balance notification not delivered; recipient may need /start:",notifyError.message); }
   } catch(e) { try { await client.query("ROLLBACK"); } catch (_) {} console.error(e); await ctx.reply("❌ عملیات انجام نشد."); }
   finally { client.release(); }
 }
