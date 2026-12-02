@@ -206,7 +206,8 @@ bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   const target = replyTarget(ctx);
   const amount = amountFrom(ctx.match[1]);
   if (!target) return ctx.reply("⚠️ اول روی پیام گیرنده ریپلای کن، بعد بنویس: انتقال 19000000");
-  if (target.is_bot) return ctx.reply("⚠️ انتقال به ربات‌ها امکان‌پذیر نیست.");
+  // Do not reject based on Telegram's is_bot flag here; reply-target accounts
+  // are handled by the same registered-account and balance checks below.
   if (String(target.id) === String(ctx.from.id)) return ctx.reply("⚠️ نمی‌توانی به خودت کوین انتقال بدهی.");
   if (!amount) return ctx.reply("⚠️ مبلغ باید عددی بزرگ‌تر از صفر باشد.");
 
