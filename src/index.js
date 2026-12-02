@@ -21,6 +21,9 @@ const money = n => BigInt(n).toLocaleString("en-US");
 async function init() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await pool.query(schema);
+  for (const id of owners) {
+    await pool.query("INSERT INTO users(user_id, display_name, is_infinite) VALUES($1,$2,TRUE) ON CONFLICT(user_id) DO UPDATE SET is_infinite=TRUE", [id, "Owner " + id]);
+  }
 }
 async function ensureUser(u) {
   await pool.query(
