@@ -350,17 +350,18 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
     if (locked.rowCount !== 2) throw new Error("USER");
     const users = Object.fromEntries(locked.rows.map(u => [String(u.user_id), u]));
     const bet = BigInt(challenge.bet);
-    for (const uid of ids) if (!users[uid].is_infinite && BigInt(users[uid].balance) < bet) throw new Error("FUNDS");
-    for (const uid of ids) if (!users[uid].is_infinite) await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2", [bet.toString(), uid]);
+    const hasInfinite = uid => uid === INFINITE_USER_ID || users[uid].is_infinite === true;
+    for (const uid of ids) if (!hasInfinite(uid) && BigInt(users[uid].balance) < bet) throw new Error("FUNDS");
+    for (const uid of ids) if (!hasInfinite(uid)) await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2", [bet.toString(), uid]);
     const creatorRoll = Math.floor(Math.random()*6)+1;
     const acceptorRoll = Math.floor(Math.random()*6)+1;
     let winner = null;
     if (creatorRoll > acceptorRoll) winner = String(challenge.creator_id);
     else if (acceptorRoll > creatorRoll) winner = challengerId;
     if (winner) {
-      if (!users[winner].is_infinite) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [(bet*2n).toString(), winner]);
+      if (!(winner === INFINITE_USER_ID || users[winner].is_infinite === true)) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [(bet*2n).toString(), winner]);
     } else {
-      for (const uid of ids) if (!users[uid].is_infinite) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [bet.toString(), uid]);
+      for (const uid of ids) if (!(uid === INFINITE_USER_ID || users[uid].is_infinite === true)) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [bet.toString(), uid]);
     }
     await client.query("UPDATE dice_challenges SET status='finished',accepted_by=$1,creator_roll=$2,acceptor_roll=$3,winner_id=$4 WHERE id=$5", [challengerId,creatorRoll,acceptorRoll,winner,challengeId]);
     await client.query("INSERT INTO game_log(user_id,game,bet,result,net) VALUES($1,'dice_duel',$2,$3,$4),($5,'dice_duel',$2,$6,$7)",
