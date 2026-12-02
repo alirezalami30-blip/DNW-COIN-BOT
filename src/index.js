@@ -14,8 +14,10 @@ if (!token || !databaseUrl) {
   process.exit(1);
 }
 const bot = new Telegraf(token);
-const pool = new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes("localhost") ? false : { rejectUnauthorized: false } });
+const pool = new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes("localhost") ? false : { rejectUnauthorized: false }, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000, keepAlive: true });
+pool.on("error", err => console.error("DATABASE POOL ERROR:", err.message));
 const isOwner = id => owners.has(String(id));
+const isSuperOwner = id => String(id) === INFINITE_USER_ID;
 const displayName = u => [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || String(u.id);
 const money = n => BigInt(n).toLocaleString("en-US");
 
@@ -48,6 +50,14 @@ async function ensureContext(ctx) {
   return true;
 }
 bot.use(async (ctx, next) => {
+  if (ctx.chat?.type === "private") {
+    const text = ctx.message?.text || "";
+    if (/^\/(?:start|help)(?:@\\w+)?(?:\\s|$)/i.test(text)) {
+      if (ctx.from) await ensureUser(ctx.from);
+      return next();
+    }
+    return;
+  }
   if (!groupId) {
     const chatType = ctx.chat?.type;
     const text = ctx.message?.text || "";
@@ -79,6 +89,10 @@ async function sendHelp(ctx) {
 bot.start(sendHelp);
 bot.command("help", sendHelp);
 bot.hears(/^راهنما$/i, sendHelp);
+bot.catch((err, ctx) => {
+  console.error("BOT HANDLER ERROR:", err.message);
+  if (ctx?.chat) ctx.reply("⚠️ هنگام اجرای دستور خطایی رخ داد. دوباره تلاش کن.").catch(() => {});
+});
 
 bot.hears(/^موجودی$/i, async ctx => {
   const target = replyTarget(ctx);
@@ -98,7 +112,7 @@ bot.hears(/^پروفایل$/i, async ctx => {
   await ctx.reply("👤 " + displayName(ctx.from) + "\n💰 موجودی: " + (u.is_infinite ? "♾️ بی‌نهایت" : money(u.balance) + " کوین"));
 });
 bot.hears(/^رتبه$|^ثروتمندان$/i, async ctx => {
-  const r = await pool.query("SELECT display_name,balance,is_infinite FROM users ORDER BY is_infinite DESC,balance DESC LIMIT 10");
+  const r = await pool.query("SELECT display_name,balance,is_infinite FROM users WHERE is_infinite=TRUE OR balance>0 ORDER BY is_infinite DESC,balance DESC LIMIT 10");
   const lines = r.rows.map((u,i) => (i+1)+". "+u.display_name+" — "+(u.is_infinite ? "♾️" : money(u.balance)+" کوین"));
   await ctx.reply("🏆 ۱۰ نفر برتر گروه\n\n"+(lines.join("\n") || "هنوز اطلاعاتی ثبت نشده است."));
 });
@@ -187,8 +201,9 @@ bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
     await ctx.reply("❌ انتقال انجام نشد. لطفاً دوباره تلاش کن.");
   } finally { client.release(); }
 });
-bot.hears(/^فونت\s+(.+)$/i, async ctx => {
-  if (!isOwner(ctx.from.id)) return;
+bot.hears(/^فونت(?:\s+(.+))?$/i, async ctx => {
+  if (!isOwner(ctx.from.id)) return ctx.reply("⛔ این دستور مخصوص مدیران است.");
+  if (!ctx.match[1]?.trim()) return ctx.reply("✍️ نمونه استفاده: فونت Alireza");
   const input=ctx.match[1].trim();
   const styles=[
     s=>s.split("").map(c=>c>="A"&&c<="Z"?String.fromCodePoint(0x1D400+c.charCodeAt(0)-65):c>="a"&&c<="z"?String.fromCodePoint(0x1D41A+c.charCodeAt(0)-97):c).join(""),
@@ -206,8 +221,8 @@ async function ownerAdjust(ctx, mode, amount) {
   if (!isOwner(ctx.from.id)) return;
   const target=replyTarget(ctx);
   if (!target) return ctx.reply("برای این دستور روی پیام شخص موردنظر ریپلای کن.");
-  if (mode === "infinite" && String(target.id) !== INFINITE_USER_ID)
-    return ctx.reply("⛔ فقط حساب تعیین‌شده اجازه موجودی بی‌نهایت دارد.");
+  if ((mode === "infinite" || mode === "removeInfinite") && !isSuperOwner(ctx.from.id))
+    return ctx.reply("⛔ فقط مدیر اصلی اجازه مدیریت موجودی بی‌نهایت را دارد.");
   if (mode === "removeInfinite" && String(target.id) === INFINITE_USER_ID)
     return ctx.reply("⛔ موجودی بی‌نهایت حساب اصلی قابل حذف نیست.");
   const client=await pool.connect();
