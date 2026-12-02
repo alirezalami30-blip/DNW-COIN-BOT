@@ -8,8 +8,8 @@ const token = process.env.BOT_TOKEN;
 const databaseUrl = process.env.DATABASE_URL;
 const groupId = String(process.env.GROUP_ID || "");
 const owners = new Set((process.env.OWNER_IDS || "6238154276,8206859676").split(",").map(x => x.trim()));
-if (!token || !databaseUrl || !groupId) {
-  console.error("Missing BOT_TOKEN, DATABASE_URL or GROUP_ID environment variable.");
+if (!token || !databaseUrl) {
+  console.error("Missing BOT_TOKEN or DATABASE_URL environment variable.");
   process.exit(1);
 }
 const bot = new Telegraf(token);
@@ -45,6 +45,16 @@ async function ensureContext(ctx) {
   return true;
 }
 bot.use(async (ctx, next) => {
+  if (!groupId) {
+    const chatType = ctx.chat?.type;
+    const text = ctx.message?.text || "";
+    if ((chatType === "group" || chatType === "supergroup") &&
+        ctx.from && isOwner(ctx.from.id) &&
+        /^\\/groupid(?:@\\w+)?$/i.test(text)) {
+      await ctx.reply("🆔 شناسه این گروه:\\n" + ctx.chat.id);
+    }
+    return;
+  }
   if (!(await ensureContext(ctx))) return;
   if (ctx.from) await ensureUser(ctx.from);
   if (ctx.message?.reply_to_message?.from) await ensureUser(ctx.message.reply_to_message.from);
