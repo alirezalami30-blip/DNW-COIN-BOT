@@ -108,7 +108,7 @@ async function sendHelp(ctx) {
     "• پروفایل — نمایش پروفایل و موجودی\n" +
     "• رتبه یا ثروتمندان — ۱۰ نفر برتر\n" +
     "• روزانه — دریافت ۱٬۰۰۰ کوین هر ۲۴ ساعت\n" +
-    "• جایزه — دریافت جایزه ۲۰ کوینی؛ هر ۲۰ دقیقه فقط یک برنده\n" +
+    "• جایزه — دریافت جایزه ۲۰ کوینی؛ هر ۱۰ دقیقه فقط یک برنده\n" +
     "• تاس 100 — شرط‌بندی روی تاس؛ عدد ۴ تا ۶ برنده است\n" +
     "• شیرخط 100 شیر — حدس شیر یا خط با پرداخت ۲ برابر در برد\n" +
     "• تاریخچه — آخرین بازی‌ها و انتقال‌های دریافتی\n" +
@@ -165,12 +165,12 @@ bot.hears(/^جایزه$/i, async ctx => {
     await client.query("BEGIN");
     started = true;
     const claim = await client.query(
-      "INSERT INTO periodic_rewards(period_key,user_id,claimed_at) VALUES(FLOOR(EXTRACT(EPOCH FROM NOW()) / 1200)::BIGINT,$1,NOW()) ON CONFLICT(period_key) DO NOTHING RETURNING period_key",
+      "INSERT INTO periodic_rewards(period_key,user_id,claimed_at) VALUES(FLOOR(EXTRACT(EPOCH FROM NOW()) / 600)::BIGINT,$1,NOW()) ON CONFLICT(period_key) DO NOTHING RETURNING period_key",
       [String(ctx.from.id)]
     );
     if (claim.rowCount === 0) {
       const next = await client.query(
-        "SELECT (FLOOR(EXTRACT(EPOCH FROM NOW()) / 1200)::BIGINT + 1) * 1200 - FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT AS seconds_left"
+        "SELECT (FLOOR(EXTRACT(EPOCH FROM NOW()) / 600)::BIGINT + 1) * 600 - FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT AS seconds_left"
       );
       await client.query("ROLLBACK"); started = false;
       const seconds = Math.max(1, Number(next.rows[0].seconds_left));
