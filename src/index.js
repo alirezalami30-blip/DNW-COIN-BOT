@@ -163,31 +163,33 @@ bot.hears(/^رتبه$|^ثروتمندان$/i, async ctx => {
   await ctx.reply("🏆 ۱۰ نفر برتر گروه\n\n"+(lines.join("\n") || "هنوز اطلاعاتی ثبت نشده است."));
 });
 bot.hears(/^جایزه$/i, async ctx => {
+  const rewardAmount=BigInt(await getSetting("periodic_reward_amount","20"));
+  const intervalMinutes=BigInt(await getSetting("periodic_reward_interval_minutes","10"));
   const client = await pool.connect();
   let started = false;
   try {
     await client.query("BEGIN");
     started = true;
     const claim = await client.query(
-      "INSERT INTO periodic_rewards(period_key,user_id,claimed_at) VALUES(FLOOR(EXTRACT(EPOCH FROM NOW()) / 600)::BIGINT,$1,NOW()) ON CONFLICT(period_key) DO NOTHING RETURNING period_key",
-      [String(ctx.from.id)]
+      "INSERT INTO periodic_rewards(period_key,user_id,claimed_at) VALUES(FLOOR(EXTRACT(EPOCH FROM NOW()) / ($1::bigint * 60))::BIGINT,$2,NOW()) ON CONFLICT(period_key) DO NOTHING RETURNING period_key",
+      [intervalMinutes.toString(),String(ctx.from.id)]
     );
     if (claim.rowCount === 0) {
       const next = await client.query(
-        "SELECT (FLOOR(EXTRACT(EPOCH FROM NOW()) / 600)::BIGINT + 1) * 600 - FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT AS seconds_left"
+        "SELECT (FLOOR(EXTRACT(EPOCH FROM NOW()) / ($1::bigint * 60))::BIGINT + 1) * ($1::bigint * 60) - FLOOR(EXTRACT(EPOCH FROM NOW()))::BIGINT AS seconds_left", [intervalMinutes.toString()]
       );
       await client.query("ROLLBACK"); started = false;
       const seconds = Math.max(1, Number(next.rows[0].seconds_left));
       return ctx.reply("⏳ جایزه این دوره قبلاً گرفته شده است. حدود " + Math.floor(seconds/60) + " دقیقه و " + (seconds%60) + " ثانیه تا دوره بعد باقی مانده.");
     }
     const updated = await client.query(
-      "UPDATE users SET balance=balance+20 WHERE user_id=$1 RETURNING balance,is_infinite",
-      [String(ctx.from.id)]
+      "UPDATE users SET balance=balance+$1 WHERE user_id=$2 RETURNING balance,is_infinite",
+      [rewardAmount.toString(),String(ctx.from.id)]
     );
     await client.query("DELETE FROM periodic_rewards WHERE claimed_at < NOW() - INTERVAL '7 days'");
     await client.query("COMMIT"); started = false;
     const balance = updated.rows[0].is_infinite ? "∞ بی‌نهایت" : money(updated.rows[0].balance) + " کوین";
-    await ctx.reply("🎉 برنده جایزه این دوره شدی!\n💎 جایزه: ۲۰ کوین\n💰 موجودی فعلی: " + balance);
+    await ctx.reply("🎉 برنده جایزه این دوره شدی!\n💎 جایزه: " + money(rewardAmount) + " کوین\n💰 موجودی فعلی: " + balance);
   } catch (e) {
     if (started) { try { await client.query("ROLLBACK"); } catch (_) {} }
     console.error("PERIODIC REWARD ERROR:", e);
@@ -195,6 +197,7 @@ bot.hears(/^جایزه$/i, async ctx => {
   } finally { client.release(); }
 });
 bot.hears(/^روزانه$/i, async ctx => {
+  const dailyAmount=BigInt(await getSetting("daily_reward_amount","1000"));
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -204,9 +207,9 @@ bot.hears(/^روزانه$/i, async ctx => {
     if (u.last_daily_at && Date.now()-new Date(u.last_daily_at).getTime() < 86400000) {
       await client.query("ROLLBACK"); return ctx.reply("پاداش روزانه را قبلاً دریافت کردی. فردا دوباره امتحان کن.");
     }
-    await client.query("UPDATE users SET balance=balance+1000,last_daily_at=NOW() WHERE user_id=$1",[String(ctx.from.id)]);
+    await client.query("UPDATE users SET balance=balance+$1,last_daily_at=NOW() WHERE user_id=$2",[dailyAmount.toString(),String(ctx.from.id)]);
     await client.query("COMMIT");
-    await ctx.reply("🎁 ۱٬۰۰۰ کوین روزانه دریافت کردی!");
+    await ctx.reply("🎁 " + money(dailyAmount) + " کوین روزانه دریافت کردی!");
   } catch(e) { await client.query("ROLLBACK"); console.error(e); await ctx.reply("خطا در دریافت پاداش."); }
   finally { client.release(); }
 });
@@ -373,6 +376,7 @@ bot.action(/^dice_cancel:(\d+)$/, async ctx => {
   try { await ctx.editMessageText("❌ این چالش توسط سازنده لغو شد."); } catch (_) {}
 });
 bot.action(/^dice_accept:(\d+)$/, async ctx => {
+  if ((await getSetting("games_enabled","true")) !== "true") return ctx.answerCbQuery("بازی‌ها فعلاً غیرفعال هستند.",{show_alert:true});
   const challengeId = ctx.match[1];
   const challengerId = String(ctx.from.id);
   // Acknowledge the button immediately so Telegram does not leave it spinning.
@@ -508,10 +512,12 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
   }
 });
 bot.hears(/^بازی$/i, async ctx => {
+  if ((await getSetting("games_enabled","true")) !== "true") return ctx.reply("🎮 بازی‌ها فعلاً غیرفعال هستند.");
   if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای بازی باید با حساب شخصی خودت پیام بدهی؛ پیام ناشناس به نام گروه حساب شخصی ندارد.");
   await ctx.reply("🎮 بازی‌های DNW COIN\n━━━━━━━━━━━━━━━━━━\n• تاس 100 — چالش دونفره؛ برنده ۲ برابر شرط را می‌گیرد.\n• شیرخط 100 شیر — حدس شیر یا خط؛ برد ۲ برابر شرط.\n• اسلات 100 — دو نماد یکسان ۲ برابر و سه نماد یکسان ۵ برابر جایزه دارد.\n• حدس 100 3 — عددی بین ۱ تا ۶ حدس بزن؛ حدس درست ۵ برابر شرط جایزه دارد.\nهمه مبلغ‌ها فقط کوین داخل ربات هستند.");
 });
 bot.hears(/^اسلات\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
+  if ((await getSetting("games_enabled","true")) !== "true") return ctx.reply("🎮 بازی‌ها فعلاً غیرفعال هستند.");
   if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای بازی باید با حساب شخصی خودت پیام بدهی؛ ناشناس‌بودن گروه را خاموش کن.");
   const bet=amountFrom(ctx.match[1]);
   if(!bet)return ctx.reply("روش بازی: اسلات 100",{reply_to_message_id:ctx.message.message_id});
@@ -525,6 +531,7 @@ bot.hears(/^اسلات\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   return playCoinGame(ctx,"slots",bet,reels.join("-"),won,detail,multiplier);
 });
 bot.hears(/^حدس\s+([0-9۰-۹٠-٩,٬،]+)\s+([1-6۱-۶])$/i, async ctx => {
+  if ((await getSetting("games_enabled","true")) !== "true") return ctx.reply("🎮 بازی‌ها فعلاً غیرفعال هستند.");
   if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای بازی باید با حساب شخصی خودت پیام بدهی؛ ناشناس‌بودن گروه را خاموش کن.");
   const bet=amountFrom(ctx.match[1]);
   const guess=Number(normalizeDigits(ctx.match[2]));
@@ -534,6 +541,7 @@ bot.hears(/^حدس\s+([0-9۰-۹٠-٩,٬،]+)\s+([1-6۱-۶])$/i, async ctx => {
   return playCoinGame(ctx,"number_guess",bet,String(result),won,"🎯 حدس تو: "+guess+"\n🎲 عدد ربات: "+result+(won?"\nآفرین! درست حدس زدی.":"\nحدس درست نبود؛ دوباره تلاش کن."),5n);
 });
 bot.hears(/^شیرخط\s+([0-9۰-۹٠-٩,٬،]+)\s+(شیر|خط)$/i, async ctx => {
+  if ((await getSetting("games_enabled","true")) !== "true") return ctx.reply("🎮 بازی‌ها فعلاً غیرفعال هستند.");
   if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای بازی باید با حساب شخصی خودت پیام بدهی؛ ناشناس‌بودن گروه را خاموش کن.");
   const bet = amountFrom(ctx.match[1]);
   if (!bet) return ctx.reply("روش بازی: شیرخط 100 شیر", { reply_to_message_id: ctx.message.message_id });
