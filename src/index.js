@@ -24,6 +24,7 @@ const money = n => BigInt(n).toLocaleString("en-US");
 async function init() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await pool.query(schema);
+  await pool.query("CREATE TABLE IF NOT EXISTS game_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, game TEXT NOT NULL, bet BIGINT NOT NULL CHECK (bet > 0), result TEXT NOT NULL, net BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS bot_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   const migration = await pool.query("SELECT name FROM bot_migrations WHERE name=$1", ["restrict_infinite_owner_v1"]);
   if (migration.rowCount === 0) {
@@ -79,6 +80,7 @@ bot.use(async (ctx, next) => {
   return next();
 });
 const replyTarget = ctx => ctx.message?.reply_to_message?.from;
+const replyToCommand = (ctx, message, extra = {}) => ctx.reply(message, { reply_to_message_id: ctx.message?.message_id, ...extra });
 const normalizeDigits = text => String(text || "").replace(/[۰-۹٠-٩]/g, d => {
   const code = d.charCodeAt(0);
   return String(code >= 0x06F0 ? code - 0x06F0 : code - 0x0660);
@@ -122,10 +124,10 @@ bot.catch((err, ctx) => {
 bot.hears(/^موجودی$/i, async ctx => {
   const target = replyTarget(ctx);
   const user = await getUser(target ? target.id : ctx.from.id);
-  if (!user) return ctx.reply("⚠️ اطلاعات این کاربر هنوز ثبت نشده است.");
+  if (!user) return replyToCommand(ctx, "⚠️ اطلاعات این کاربر هنوز ثبت نشده است.");
   const name = target ? displayName(target) : displayName(ctx.from);
   const balance = user.is_infinite ? "♾️ بی‌نهایت" : money(user.balance) + " DNW";
-  await ctx.reply(
+  await replyToCommand(ctx, 
     "👤 " + name + "\n" +
     "━━━━━━━━━━━━━━\n" +
     "💰 موجودی " + (target ? "این کاربر" : "شما") + ":\n" +
@@ -189,7 +191,7 @@ bot.hears(/^روزانه$/i, async ctx => {
   } catch(e) { await client.query("ROLLBACK"); console.error(e); await ctx.reply("خطا در دریافت پاداش."); }
   finally { client.release(); }
 });
-bot.hears(/^انتقال\\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
+bot.hears(/^انتقال\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
   const target = replyTarget(ctx);
   const amount = amountFrom(ctx.match[1]);
   if (!target) return ctx.reply("⚠️ اول روی پیام گیرنده ریپلای کن، بعد بنویس: انتقال 19000000");
@@ -268,6 +270,48 @@ bot.hears(/^انتقال\\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
     console.error("TRANSFER ERROR:", e);
     await ctx.reply("❌ انتقال انجام نشد و موجودی‌ها تغییر نکردند. کمی بعد دوباره تلاش کن.");
   } finally { client.release(); }
+});
+
+async function playCoinGame(ctx, game, bet, outcome, won, detail) {
+  if (!bet || bet > 4611686018427387903n) return ctx.reply("⚠️ مبلغ شرط معتبر نیست.", { reply_to_message_id: ctx.message.message_id });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const locked = await client.query("SELECT balance,is_infinite FROM users WHERE user_id=$1 FOR UPDATE", [String(ctx.from.id)]);
+    const user = locked.rows[0];
+    if (!user || user.is_infinite) throw new Error("INFINITE");
+    if (BigInt(user.balance) < bet) throw new Error("INSUFFICIENT");
+    await client.query("UPDATE users SET balance=balance-$1 WHERE user_id=$2", [bet.toString(), String(ctx.from.id)]);
+    if (won) await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2", [(bet * 2n).toString(), String(ctx.from.id)]);
+    await client.query("INSERT INTO game_log(user_id,game,bet,result,net) VALUES($1,$2,$3,$4,$5)", [String(ctx.from.id), game, bet.toString(), outcome, (won ? bet : -bet).toString()]);
+    const updated = await client.query("SELECT balance FROM users WHERE user_id=$1", [String(ctx.from.id)]);
+    await client.query("COMMIT");
+    const message = (won ? "🎉 بردی!" : "😅 این دست را باختی!") + "\n" + detail +
+      "\n💵 شرط: " + money(bet) + " کوین" +
+      (won ? "\n🏆 دریافتی: " + money(bet * 2n) + " کوین" : "\n❌ شرط از دست رفت.") +
+      "\n💰 موجودی: " + money(updated.rows[0].balance) + " کوین";
+    return ctx.reply(message, { reply_to_message_id: ctx.message.message_id });
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch (_) {}
+    if (error.message === "INSUFFICIENT") return ctx.reply("❌ موجودی کافی برای این شرط نداری.", { reply_to_message_id: ctx.message.message_id });
+    if (error.message === "INFINITE") return ctx.reply("⚠️ بازی برای حساب بی‌نهایت فعال نیست.", { reply_to_message_id: ctx.message.message_id });
+    console.error("GAME ERROR:", error);
+    return ctx.reply("❌ بازی انجام نشد؛ دوباره تلاش کن.", { reply_to_message_id: ctx.message.message_id });
+  } finally { client.release(); }
+}
+bot.hears(/^تاس\s+([0-9۰-۹٠-٩,٬،]+)$/i, async ctx => {
+  const bet = amountFrom(ctx.match[1]);
+  if (!bet) return ctx.reply("روش بازی: تاس 100", { reply_to_message_id: ctx.message.message_id });
+  const dice = Math.floor(Math.random() * 6) + 1;
+  const won = dice >= 4;
+  return playCoinGame(ctx, "dice", bet, String(dice), won, "🎲 عدد تاس: " + dice + (won ? " (برد)" : " (باخت)"));
+});
+bot.hears(/^شیرخط\s+([0-9۰-۹٠-٩,٬،]+)\s+(شیر|خط)$/i, async ctx => {
+  const bet = amountFrom(ctx.match[1]);
+  if (!bet) return ctx.reply("روش بازی: شیرخط 100 شیر", { reply_to_message_id: ctx.message.message_id });
+  const guess = ctx.match[2];
+  const landed = Math.random() < 0.5 ? "شیر" : "خط";
+  return playCoinGame(ctx, "coinflip", bet, landed, guess === landed, "🪙 حدس تو: " + guess + "\nنتیجه سکه: " + landed);
 });
 bot.hears(/^فونت\s+بده$/i, async ctx => {
   if (String(ctx.from.id) !== INFINITE_USER_ID)
