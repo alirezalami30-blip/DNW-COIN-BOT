@@ -142,7 +142,7 @@ bot.start(sendHelp);
 bot.command("help", sendHelp);
 bot.hears(/^راهنما\\s+کوین$/i, sendHelp);
 bot.catch((err, ctx) => {
-  console.error("BOT HANDLER ERROR:", err.message);
+  console.error("BOT HANDLER ERROR:", err.stack || err);
   if (ctx?.chat) ctx.reply("⚠️ هنگام اجرای دستور خطایی رخ داد. دوباره تلاش کن.").catch(() => {});
 });
 
@@ -597,7 +597,16 @@ async function renderCoinPanel(ctx, edit=false) {
   const amount=await getSetting("periodic_reward_amount","1000"), interval=await getSetting("periodic_reward_interval_minutes","2"), daily=await getSetting("daily_reward_amount","1000"), games=await getSetting("games_enabled","true");
   const msg="🛠 پنل مدیریت DNW COIN\n🎁 جایزه: "+money(amount)+" کوین\n⏱ فاصله: "+interval+" دقیقه\n🌅 روزانه: "+money(daily)+" کوین\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
   const kb={inline_keyboard:[[{text:"🎁 مبلغ جایزه",callback_data:"coinpanel:amount"},{text:"⏱ فاصله جایزه",callback_data:"coinpanel:interval"}],[{text:"🌅 جایزه روزانه",callback_data:"coinpanel:daily"}],[{text:"👥 لیست موجودی کاربران",callback_data:"coinusers:0"}],[{text:games==="true"?"🔴 خاموش‌کردن بازی‌ها":"🟢 روشن‌کردن بازی‌ها",callback_data:"coinpanel:toggle"}],[{text:"🔄 بروزرسانی",callback_data:"coinpanel:home"}]]};
-  if (edit) return ctx.editMessageText(msg,{reply_markup:kb});
+  if (edit) {
+    try { return await ctx.editMessageText(msg,{reply_markup:kb}); }
+    catch (error) {
+      if (String(error.description || error.message || "").includes("message is not modified")) {
+        try { await ctx.answerCbQuery("پنل به‌روز است."); } catch (_) {}
+        return;
+      }
+      throw error;
+    }
+  }
   const sent=await ctx.reply(msg,{reply_markup:kb});
   panelMessages.set(String(ctx.from.id),{chatId:String(ctx.chat.id),messageId:sent.message_id});
   return sent;
