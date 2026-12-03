@@ -1,21 +1,18 @@
-require("dotenv").config();
 const { Telegraf } = require("telegraf");
 const { Pool } = require("pg");
-const { randomInt } = require("crypto");
-const fs = require("fs");
-const path = require("path");
 
 const token = process.env.BOT_TOKEN;
 const databaseUrl = process.env.DATABASE_URL;
 const groupId = String(process.env.GROUP_ID || "");
 const owners = new Set((process.env.OWNER_IDS || "6238154276,8206859676").split(",").map(x => x.trim()));
 let aiBinding = null;
+let aiBinding = null;
 const INFINITE_USER_ID = "8206859676";
 if (!token || !databaseUrl) {
   throw new Error("Missing BOT_TOKEN or DATABASE_URL environment variable.");
 }
 const bot = new Telegraf(token);
-const pool = new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes("localhost") ? false : { rejectUnauthorized: false }, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000, keepAlive: true });
+const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000, keepAlive: true });
 pool.on("error", err => console.error("DATABASE POOL ERROR:", err.message));
 const isOwner = id => String(id) === INFINITE_USER_ID || owners.has(String(id));
 const isSuperOwner = id => String(id) === INFINITE_USER_ID;
@@ -30,8 +27,8 @@ const pendingPanelDrafts = new Map();
 const panelMessages = new Map();
 
 async function init() {
-  const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-  await pool.query(schema);
+  await pool.query("CREATE TABLE IF NOT EXISTS users (user_id BIGINT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT 'User', balance BIGINT NOT NULL DEFAULT 0 CHECK (balance >= 0), is_infinite BOOLEAN NOT NULL DEFAULT FALSE, last_daily_at TIMESTAMPTZ); CREATE TABLE IF NOT EXISTS transfer_log (id BIGSERIAL PRIMARY KEY, recipient_id BIGINT NOT NULL, recipient_name TEXT NOT NULL, amount BIGINT NOT NULL CHECK (amount > 0), created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()); CREATE TABLE IF NOT EXISTS periodic_rewards (period_key BIGINT PRIMARY KEY, user_id BIGINT NOT NULL, claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("CREATE TABLE IF NOT EXISTS game_points (user_id BIGINT PRIMARY KEY, points BIGINT NOT NULL DEFAULT 0 CHECK (points >= 0))");
   await pool.query("CREATE TABLE IF NOT EXISTS game_log (id BIGSERIAL PRIMARY KEY, user_id BIGINT NOT NULL, game TEXT NOT NULL, bet BIGINT NOT NULL CHECK (bet > 0), result TEXT NOT NULL, net BIGINT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS dice_challenges (id BIGSERIAL PRIMARY KEY, creator_id BIGINT NOT NULL, creator_name TEXT NOT NULL, bet BIGINT NOT NULL CHECK (bet > 0), chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', accepted_by BIGINT, creator_roll INTEGER, acceptor_roll INTEGER, winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS bot_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
@@ -127,6 +124,7 @@ async function sendHelp(ctx) {
     "📚 راهنمای کامل ربات DNW COIN\n" +
     "━━━━━━━━━━━━━━━━━━\n" +
     "👛 دستورات کاربران\n" +
+    "• /ai سؤال — پرسش از دستیار هوشمند فارسی\n" +
     "• موجودی — نمایش موجودی خودت\n" +
     "• ریپلای روی پیام شخص + موجودی — نمایش موجودی او\n" +
     "• پروفایل — نمایش پروفایل و موجودی\n" +
