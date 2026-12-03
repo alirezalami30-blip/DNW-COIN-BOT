@@ -1,0 +1,14 @@
+name = "dnw-coin-bot"
+main = "src/worker.js"
+compatibility_date = "2026-12-03"
+compatibility_flags = ["nodejs_compat"]
+
+[ai]
+binding = "AI"
+
+[triggers]
+crons = ["* * * * *"]
+
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "REPLACE_WITH_HYPERDRIVE_ID"
