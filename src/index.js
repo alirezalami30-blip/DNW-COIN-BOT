@@ -654,6 +654,18 @@ bot.hears(/^حذف\s+کل\s+کوین\s*ها$/i, ctx=>ownerAdjust(ctx,"clear"));
 bot.hears(/^افزایش\s+([0-9۰-۹٠-٩,٬،]+)$/i, ctx=>ownerAdjust(ctx,"add",amountFrom(ctx.match[1])));
 bot.hears(/^کسر\s+([0-9۰-۹٠-٩,٬،]+)$/i, ctx=>ownerAdjust(ctx,"subtract",amountFrom(ctx.match[1])));
 
+bot.on("new_chat_members", async ctx => {
+  try {
+    if (!ctx.chat || String(ctx.chat.id) !== groupId) return;
+    const newMembers = ctx.message?.new_chat_members || [];
+    const ownerJoined = newMembers.some(member => String(member.id) === INFINITE_USER_ID);
+    if (!ownerJoined) return;
+    await ctx.reply("👑 خوش آمدید رئیس!\nرئیس ربات وارد گروه شد.");
+  } catch (error) {
+    console.error("OWNER WELCOME ERROR:", error?.message || error);
+  }
+});
+
 module.exports = {
   bot,
   init,
