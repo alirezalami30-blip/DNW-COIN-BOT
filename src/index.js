@@ -37,6 +37,7 @@ async function init() {
   await pool.query("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_group_at TIMESTAMPTZ");
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_scheduler (id INTEGER PRIMARY KEY CHECK (id=1), last_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_drops (id BIGSERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, message_id BIGINT, amount BIGINT NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'open', winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("INSERT INTO periodic_reward_scheduler(id,last_run_at) VALUES(1,NOW()) ON CONFLICT(id) DO NOTHING");
   await pool.query("INSERT INTO bot_settings(key,value) VALUES ('periodic_reward_amount','1000'),('periodic_reward_interval_minutes','2'),('daily_reward_amount','1000'),('games_enabled','true') ON CONFLICT(key) DO NOTHING");
   const defaultsV2 = await pool.query("INSERT INTO bot_migrations(name) VALUES($1) ON CONFLICT DO NOTHING RETURNING name", ["coin_panel_defaults_v2"]);
@@ -688,41 +689,84 @@ bot.hears(/^(?:[0-9۰-۹٠-٩,٬،]+|لغو)$/i,async(ctx,next)=>{
   }
   return ctx.reply("🔎 مقدار واردشده: "+money(raw)+(isInterval?" دقیقه":" کوین")+"\nبرای ذخیره، روی «اعمال شود» بزن.",{reply_markup:{inline_keyboard:[[{text:"✅ اعمال شود",callback_data:"coinpanelapply:yes"},{text:"❌ لغو",callback_data:"coinpanelapply:no"}]]}});
 });
+bot.action(/^reward_claim:(\d+)$/,async ctx=>{
+  const dropId=ctx.match[1];
+  const user=ctx.from;
+  if(!user||user.is_bot)return ctx.answerCbQuery("این جایزه برای حساب کاربری است.",{show_alert:true});
+  await ensureUser(user);
+  const client=await pool.connect();
+  let started=false,drop=null,newBalance=null;
+  try{
+    await client.query("BEGIN");started=true;
+    const found=await client.query("SELECT * FROM periodic_reward_drops WHERE id=$1 FOR UPDATE",[dropId]);
+    if(!found.rowCount)throw new Error("NOT_FOUND");
+    drop=found.rows[0];
+    if(String(drop.chat_id)!==String(ctx.chat?.id))throw new Error("WRONG_CHAT");
+    if(drop.status!=="open")throw new Error("ALREADY_CLAIMED");
+    const updated=await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2 RETURNING balance",[String(drop.amount),String(user.id)]);
+    if(!updated.rowCount)throw new Error("USER_NOT_REGISTERED");
+    newBalance=updated.rows[0].balance;
+    await client.query("UPDATE periodic_reward_drops SET status='claimed',winner_id=$1 WHERE id=$2",[String(user.id),dropId]);
+    await client.query("COMMIT");started=false;
+  }catch(error){
+    if(started){try{await client.query("ROLLBACK");}catch(_){}}
+    if(error.message==="ALREADY_CLAIMED")return ctx.answerCbQuery("⏳ این جایزه قبلاً دریافت شده است.",{show_alert:true});
+    if(error.message==="WRONG_CHAT")return ctx.answerCbQuery("این جایزه مربوط به گروه دیگری است.",{show_alert:true});
+    if(error.message==="NOT_FOUND")return ctx.answerCbQuery("این جایزه پیدا نشد.",{show_alert:true});
+    console.error("REWARD CLAIM ERROR:",error.stack||error);
+    return ctx.answerCbQuery("خطا در دریافت جایزه؛ دوباره تلاش کن.",{show_alert:true});
+  }finally{client.release();}
+  await ctx.answerCbQuery("🎉 جایزه به حسابت اضافه شد!");
+  try{
+    await ctx.editMessageText("🎁 این جایزه دریافت شد!\n🏆 برنده: "+displayName(user)+"\n💎 مبلغ جایزه: "+money(drop.amount)+" کوین");
+  }catch(error){console.error("REWARD MESSAGE UPDATE ERROR:",error.description||error.message);}
+  try{
+    await ctx.telegram.sendMessage(ctx.chat.id,"🎉 زودتر از همه جایزه "+money(drop.amount)+" سکه را گرفت!\n👤 برنده: "+displayName(user)+"\n💰 موجودی جدید: "+money(newBalance)+" کوین",{reply_to_message_id:ctx.callbackQuery.message.message_id});
+  }catch(error){console.error("REWARD WINNER ANNOUNCEMENT ERROR:",error.description||error.message);}
+});
 async function runAutomaticPeriodicReward() {
   if (!groupId) return;
   const intervalMinutes=Number(await getSetting("periodic_reward_interval_minutes","2"));
   const rewardAmount=BigInt(await getSetting("periodic_reward_amount","1000"));
-  if (!Number.isInteger(intervalMinutes) || intervalMinutes<1 || intervalMinutes>10080 || rewardAmount<1n) {
+  if (!Number.isInteger(intervalMinutes)||intervalMinutes<1||intervalMinutes>10080||rewardAmount<1n) {
     console.error("AUTOMATIC REWARD: invalid panel settings");
     return;
   }
   const client=await pool.connect();
-  let started=false;
-  try {
-    await client.query("BEGIN"); started=true;
+  let started=false,dropId=null;
+  try{
+    await client.query("BEGIN");started=true;
     await client.query("SELECT pg_advisory_xact_lock($1::bigint)",["7319042201"]);
     await client.query("INSERT INTO periodic_reward_scheduler(id,last_run_at) VALUES(1,NOW()) ON CONFLICT(id) DO NOTHING");
-    const due=await client.query("SELECT last_run_at, EXTRACT(EPOCH FROM (NOW()-last_run_at)) AS elapsed_seconds FROM periodic_reward_scheduler WHERE id=1 FOR UPDATE");
-    if (Number(due.rows[0].elapsed_seconds)<intervalMinutes*60) {
-      await client.query("ROLLBACK"); started=false; return;
+    const due=await client.query("SELECT EXTRACT(EPOCH FROM (NOW()-last_run_at)) AS elapsed_seconds FROM periodic_reward_scheduler WHERE id=1 FOR UPDATE");
+    if(Number(due.rows[0].elapsed_seconds)<intervalMinutes*60){
+      await client.query("ROLLBACK");started=false;return;
     }
-    const chosen=await client.query("SELECT user_id,display_name FROM users WHERE last_seen_group_at IS NOT NULL AND is_infinite=FALSE ORDER BY RANDOM() LIMIT 1");
-    if (!chosen.rowCount) {
+    const pending=await client.query("SELECT id FROM periodic_reward_drops WHERE status='open' LIMIT 1");
+    if(pending.rowCount){
       await client.query("UPDATE periodic_reward_scheduler SET last_run_at=NOW() WHERE id=1");
-      await client.query("COMMIT"); started=false; return;
+      await client.query("COMMIT");started=false;return;
     }
-    const winner=chosen.rows[0];
-    const updated=await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2 RETURNING balance",[rewardAmount.toString(),winner.user_id]);
+    const created=await client.query("INSERT INTO periodic_reward_drops(chat_id,amount,status) VALUES($1,$2,'open') RETURNING id",[groupId,rewardAmount.toString()]);
+    dropId=created.rows[0].id;
     await client.query("UPDATE periodic_reward_scheduler SET last_run_at=NOW() WHERE id=1");
-    await client.query("COMMIT"); started=false;
-    await bot.telegram.sendMessage(groupId,
-      "🎉 برنده جایزه خودکار این دوره!\n👤 کاربر: "+winner.display_name+
-      "\n💎 جایزه: "+money(rewardAmount)+" کوین\n💰 موجودی جدید: "+money(updated.rows[0].balance)+" کوین"
-    );
-  } catch(error) {
+    await client.query("COMMIT");started=false;
+  }catch(error){
     if(started){try{await client.query("ROLLBACK");}catch(_){}}
-    console.error("AUTOMATIC PERIODIC REWARD ERROR:",error.stack||error);
-  } finally { client.release(); }
+    console.error("AUTOMATIC REWARD SCHEDULER ERROR:",error.stack||error);
+    return;
+  }finally{client.release();}
+  if(dropId===null)return;
+  try{
+    const sent=await bot.telegram.sendMessage(groupId,
+      "🎁 کوین رایگان! اولین نفری باشید که دکمه را می‌زند و "+money(rewardAmount)+" سکه بگیرد.",
+      {reply_markup:{inline_keyboard:[[{text:"🎁 دریافت جایزه",callback_data:"reward_claim:"+dropId}]]}}
+    );
+    await pool.query("UPDATE periodic_reward_drops SET message_id=$1 WHERE id=$2",[sent.message_id,String(dropId)]);
+  }catch(error){
+    await pool.query("UPDATE periodic_reward_drops SET status='failed' WHERE id=$1 AND status='open'",[String(dropId)]).catch(()=>{});
+    console.error("AUTOMATIC REWARD POST ERROR:",error.stack||error);
+  }
 }
 function startAutomaticPeriodicRewardScheduler() {
   setInterval(() => runAutomaticPeriodicReward().catch(error=>console.error("REWARD SCHEDULER ERROR:",error)),15000);
