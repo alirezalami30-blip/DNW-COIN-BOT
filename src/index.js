@@ -75,7 +75,10 @@ async function getUser(id) {
 async function ensureContext(ctx) {
   if (!ctx.chat || String(ctx.chat.id) !== groupId) {
     if (ctx.chat?.type === "group" || ctx.chat?.type === "supergroup") {
-      try { await ctx.leaveChat(); } catch (_) {}
+      console.warn("IGNORED GROUP MESSAGE: configured GROUP_ID does not match this chat.", {
+        configuredGroupId: groupId,
+        receivedChatId: String(ctx.chat.id)
+      });
     }
     return false;
   }
@@ -183,7 +186,7 @@ bot.command("ai", async ctx => {
     return replyToCommand(ctx, "⚠️ فعلاً پاسخ هوش مصنوعی در دسترس نیست. کمی بعد دوباره امتحان کن.");
   }
 });
-bot.hears(/^راهنما\\s+کوین$/i, sendHelp);
+bot.hears(/^راهنما\s+کوین$/i, sendHelp);
 bot.catch((err, ctx) => {
   console.error("BOT HANDLER ERROR:", err.stack || err);
   if (ctx?.chat) ctx.reply("⚠️ هنگام اجرای دستور خطایی رخ داد. دوباره تلاش کن.").catch(() => {});
