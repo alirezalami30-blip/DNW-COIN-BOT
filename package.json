@@ -3,16 +3,20 @@
   "version": "1.0.0",
   "private": true,
   "description": "Persian Telegram group coin bot",
-  "main": "src/index.js",
+  "main": "src/worker.js",
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
-    "dotenv": "^16.4.7",
-    "pg": "^8.13.1",
+    "pg": "^8.16.3",
     "telegraf": "^4.16.3"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
   }
 }
