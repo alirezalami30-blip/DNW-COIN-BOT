@@ -34,12 +34,14 @@ export default {
       try {
         const app = await loadApp(env);
         const me = await app.bot.telegram.getMe();
+        const databaseOk = await app.checkDatabase();
         const webhook = await app.bot.telegram.getWebhookInfo();
         const groupId = String(env.GROUP_ID || "-1005751587632");
         return Response.json({
           ok: true,
           service: "DNW COIN BOT",
           runtime: "cloudflare-workers",
+          database: { connected: databaseOk },
           bot: { username: me.username, id: me.id },
           group: { configured: Boolean(groupId), id: groupId },
           webhook: {
