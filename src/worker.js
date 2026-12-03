@@ -24,6 +24,7 @@ async function loadApp(env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    console.log("WORKER REQUEST:", request.method, url.pathname);
 
     if (url.pathname === "/health") {
       return Response.json({ ok: true, service: "DNW COIN BOT", runtime: "cloudflare-workers" });
@@ -51,11 +52,14 @@ export default {
     if (url.pathname === "/telegram" && request.method === "POST") {
       if (!env.TELEGRAM_WEBHOOK_SECRET ||
           request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
+        console.error("TELEGRAM WEBHOOK REJECTED: secret token mismatch or missing secret");
         return new Response("Forbidden", { status: 403 });
       }
+      console.log("TELEGRAM WEBHOOK RECEIVED");
       try {
         const app = await loadApp(env);
         const update = await request.json();
+        console.log("TELEGRAM UPDATE PROCESSING:", update?.update_id, update?.message?.chat?.type || "callback");
         await app.bot.handleUpdate(update);
         return new Response("OK", { status: 200 });
       } catch (error) {
