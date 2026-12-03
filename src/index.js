@@ -35,6 +35,7 @@ async function init() {
   await pool.query("CREATE TABLE IF NOT EXISTS dice_challenges (id BIGSERIAL PRIMARY KEY, creator_id BIGINT NOT NULL, creator_name TEXT NOT NULL, bet BIGINT NOT NULL CHECK (bet > 0), chat_id BIGINT NOT NULL, message_id BIGINT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', accepted_by BIGINT, creator_roll INTEGER, acceptor_roll INTEGER, winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS bot_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  await pool.query("CREATE TABLE IF NOT EXISTS coin_panel_drafts (owner_id BIGINT PRIMARY KEY, chat_id BIGINT NOT NULL, setting_key TEXT NOT NULL, setting_value TEXT NOT NULL, is_interval BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_group_at TIMESTAMPTZ");
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_scheduler (id INTEGER PRIMARY KEY CHECK (id=1), last_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_drops (id BIGSERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, message_id BIGINT, amount BIGINT NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'open', winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
@@ -640,16 +641,20 @@ bot.action(/^coinpanel:(home|amount|interval|daily|toggle)$/,async ctx=>{
 bot.action(/^coinusers:(\d+)$/,async ctx=>{if(!isSuperOwner(ctx.from?.id))return ctx.answerCbQuery("⛔ فقط مدیر اصلی.",{show_alert:true});await ctx.answerCbQuery();return renderCoinUsers(ctx,Number(ctx.match[1]));});
 bot.action(/^coinpanelapply:(yes|no)$/,async ctx=>{
   if(!isSuperOwner(ctx.from?.id))return ctx.answerCbQuery("⛔ فقط مدیر اصلی.",{show_alert:true});
-  const id=String(ctx.from.id),draft=pendingPanelDrafts.get(id);
+  const id=String(ctx.from.id);
+  const draftResult=await pool.query("SELECT chat_id,setting_key,setting_value,is_interval FROM coin_panel_drafts WHERE owner_id=$1",[id]);
+  const draft=draftResult.rows[0]?{chatId:String(draftResult.rows[0].chat_id),key:draftResult.rows[0].setting_key,value:draftResult.rows[0].setting_value,isInterval:draftResult.rows[0].is_interval}:null;
   if(!draft)return ctx.answerCbQuery("تغییری برای اعمال پیدا نشد؛ دوباره مقدار را وارد کن.",{show_alert:true});
   if(String(ctx.chat?.id)!==draft.chatId)return ctx.answerCbQuery("این تغییر مربوط به پنل گروه دیگری است.",{show_alert:true});
   await ctx.answerCbQuery();
   if(ctx.match[1]==="no"){
     pendingPanelDrafts.delete(id);
+    await pool.query("DELETE FROM coin_panel_drafts WHERE owner_id=$1",[id]);
     const {msg,kb}=await getCoinPanelView();
     return ctx.editMessageText(msg+"\n\n❎ تغییر لغو شد.",{reply_markup:kb});
   }
   await setSetting(draft.key,draft.value);
+  await pool.query("DELETE FROM coin_panel_drafts WHERE owner_id=$1",[id]);
   pendingPanelDrafts.delete(id);
   const {msg,kb}=await getCoinPanelView();
   await ctx.editMessageText(msg+"\n\n✅ تغییرات ذخیره و اعمال شد.",{reply_markup:kb});
@@ -677,6 +682,7 @@ bot.hears(/^(?:[0-9۰-۹٠-٩,٬،]+|لغو)$/i,async(ctx,next)=>{
   pendingPanelInputs.delete(id);
   const draft={key:p.key,value:raw,isInterval,chatId:String(ctx.chat.id)};
   pendingPanelDrafts.set(id,draft);
+  await pool.query("INSERT INTO coin_panel_drafts(owner_id,chat_id,setting_key,setting_value,is_interval) VALUES($1,$2,$3,$4,$5) ON CONFLICT(owner_id) DO UPDATE SET chat_id=EXCLUDED.chat_id,setting_key=EXCLUDED.setting_key,setting_value=EXCLUDED.setting_value,is_interval=EXCLUDED.is_interval,updated_at=NOW()",[id,String(ctx.chat.id),p.key,raw,isInterval]);
   const panel=panelMessages.get(id);
   if(panel && panel.chatId===String(ctx.chat.id)){
     const {msg,kb}=await getCoinPanelView(draft);
