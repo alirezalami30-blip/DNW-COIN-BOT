@@ -6,7 +6,6 @@ const databaseUrl = process.env.DATABASE_URL;
 const groupId = String(process.env.GROUP_ID || "");
 const owners = new Set((process.env.OWNER_IDS || "6238154276,8206859676").split(",").map(x => x.trim()));
 let aiBinding = null;
-let aiBinding = null;
 const INFINITE_USER_ID = "8206859676";
 if (!token || !databaseUrl) {
   throw new Error("Missing BOT_TOKEN or DATABASE_URL environment variable.");
