@@ -130,7 +130,7 @@ async function sendHelp(ctx) {
     "• پروفایل — نمایش پروفایل و موجودی\n" +
     "• رتبه یا ثروتمندان — ۱۰ نفر برتر\n" +
     "• روزانه — دریافت ۱٬۰۰۰ کوین هر ۲۴ ساعت\n" +
-    "• جایزه — نمایش وضعیت قرعه‌کشی خودکار و زمان دوره بعد\n" +
+    "• جایزه — نمایش وضعیت جایزه دکمه‌ای و زمان دوره بعد\n" +
     "• تاس 100 — شرط‌بندی روی تاس؛ عدد ۴ تا ۶ برنده است\n" +
     "• شیرخط 100 شیر — حدس شیر یا خط با پرداخت ۲ برابر در برد\n" +
     "• تاریخچه — آخرین بازی‌ها و انتقال‌های دریافتی\n" +
@@ -186,7 +186,7 @@ bot.hears(/^جایزه$/i, async ctx => {
   const schedule=await pool.query("SELECT last_run_at FROM periodic_reward_scheduler WHERE id=1");
   const lastRun=schedule.rows[0]?.last_run_at ? new Date(schedule.rows[0].last_run_at).getTime() : Date.now();
   const remaining=Math.max(0,Math.ceil(intervalMinutes*60-(Date.now()-lastRun)/1000));
-  return ctx.reply("🎁 جایزه به‌صورت خودکار قرعه‌کشی می‌شود.\n💎 مبلغ هر دوره: "+money(rewardAmount)+" کوین\n⏱ فاصله: هر "+intervalMinutes+" دقیقه\n⌛ زمان تقریبی قرعه‌کشی بعدی: "+Math.floor(remaining/60)+" دقیقه و "+(remaining%60)+" ثانیه");
+  return ctx.reply("🎁 جایزه خودکار با دکمه دریافت می‌شود؛ اولین نفری که بزند برنده است.\n💎 مبلغ هر دوره: "+money(rewardAmount)+" کوین\n⏱ فاصله: هر "+intervalMinutes+" دقیقه\n⌛ زمان تقریبی قرعه‌کشی بعدی: "+Math.floor(remaining/60)+" دقیقه و "+(remaining%60)+" ثانیه");
 });
 bot.hears(/^روزانه$/i, async ctx => {
   const dailyAmount=BigInt(await getSetting("daily_reward_amount","1000"));
