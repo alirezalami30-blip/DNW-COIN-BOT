@@ -584,7 +584,7 @@ async function getCoinPanelView(draft=null) {
   const games=await getSetting("games_enabled","true");
   const msg="🛠 پنل مدیریت DNW COIN\n🎁 جایزه خودکار: "+money(amount)+" کوین\n⏱ فاصله قرعه‌کشی: "+interval+" دقیقه\n🌅 روزانه: "+money(daily)+" کوین\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
   const draftNames={periodic_reward_amount:"مبلغ جایزه",periodic_reward_interval_minutes:"فاصله جایزه",daily_reward_amount:"مبلغ روزانه"};
-  const draftText=draft?"\\n\\n📝 تغییر ذخیره‌نشده: "+draftNames[draft.key]+" = "+money(draft.value)+(draft.isInterval?" دقیقه":" کوین")+"\\nبرای نهایی‌کردن، دکمه «اعمال تغییرات» را بزن.":"\\n\\nℹ️ عدد تنظیم دلخواه را وارد کن؛ سپس دکمه «اعمال تغییرات» را بزن.";
+  const draftText=draft?"\n\n📝 تغییر ذخیره‌نشده: "+draftNames[draft.key]+" = "+money(draft.value)+(draft.isInterval?" دقیقه":" کوین")+"\nبرای نهایی‌کردن، دکمه «اعمال تغییرات» را بزن.":"\n\nℹ️ عدد تنظیم دلخواه را وارد کن؛ سپس دکمه «اعمال تغییرات» را بزن.";
   const kb={inline_keyboard:[
     [{text:"🎁 مبلغ جایزه",callback_data:"coinpanel:amount"},{text:"⏱ فاصله جایزه",callback_data:"coinpanel:interval"}],
     [{text:"🌅 جایزه روزانه",callback_data:"coinpanel:daily"}],
@@ -807,11 +807,11 @@ async function ownerAdjust(ctx, mode, amount) {
       message="➖ کسر کوین انجام شد\n👤 کاربر: "+displayName(target)+"\n➖ مقدار کسرشده: "+cut+" کوین\n💰 موجودی فعلی: "+balance;
       privateMessage="➖ از موجودی حسابت کوین کسر شد.\n\n👤 انجام‌دهنده: "+actor+"\n➖ مقدار کسرشده: "+cut+" کوین\n💰 موجودی فعلی: "+balance;
     } else if (mode==="clear") {
-      message="🧹 کوین‌های حساب پاک شدند\\n👤 کاربر: "+displayName(target)+"\\n🗑 موجودی عددی صفر شد.\\n💰 موجودی فعلی: "+balance;
-      privateMessage="🧹 کوین‌های حسابت پاک شدند.\\n\\n👤 انجام‌دهنده: "+actor+"\\n🗑 موجودی عددی صفر شد.\\n💰 موجودی فعلی: "+balance;
+      message="🧹 کوین‌های حساب پاک شدند\n👤 کاربر: "+displayName(target)+"\n🗑 موجودی عددی صفر شد.\n💰 موجودی فعلی: "+balance;
+      privateMessage="🧹 کوین‌های حسابت پاک شدند.\n\n👤 انجام‌دهنده: "+actor+"\n🗑 موجودی عددی صفر شد.\n💰 موجودی فعلی: "+balance;
     } else if (mode==="removeInfinite") {
-      message="♾️ وضعیت بی‌نهایت حذف شد\\n👤 کاربر: "+displayName(target)+"\\n🗑 بی‌نهایت غیرفعال و موجودی صفر شد.\\n💰 موجودی فعلی: ۰ کوین";
-      privateMessage="♾️ کوین بی‌نهایت حسابت حذف شد.\\n\\n👤 انجام‌دهنده: "+actor+"\\n🗑 بی‌نهایت غیرفعال شد و موجودی صفر شد.\\n💰 موجودی فعلی: ۰ کوین";
+      message="♾️ وضعیت بی‌نهایت حذف شد\n👤 کاربر: "+displayName(target)+"\n🗑 بی‌نهایت غیرفعال و موجودی صفر شد.\n💰 موجودی فعلی: ۰ کوین";
+      privateMessage="♾️ کوین بی‌نهایت حسابت حذف شد.\n\n👤 انجام‌دهنده: "+actor+"\n🗑 بی‌نهایت غیرفعال شد و موجودی صفر شد.\n💰 موجودی فعلی: ۰ کوین";
     } else if (mode==="add") {
       message="💰 افزایش موجودی\n👤 کاربر: "+displayName(target)+"\n➕ مقدار افزوده‌شده: "+money(amount)+" کوین\n💰 موجودی فعلی: "+balance;
       privateMessage="🎁 به حسابت کوین هدیه داده شد!\n\n👤 فرستنده: "+actor+"\n💎 مقدار هدیه: "+money(amount)+" کوین\n💰 موجودی فعلی: "+balance;
