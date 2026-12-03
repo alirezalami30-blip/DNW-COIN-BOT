@@ -34,6 +34,7 @@ async function init() {
   await pool.query("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS coin_panel_drafts (owner_id BIGINT PRIMARY KEY, chat_id BIGINT NOT NULL, setting_key TEXT NOT NULL, setting_value TEXT NOT NULL, is_interval BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_group_at TIMESTAMPTZ");
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS started_bot BOOLEAN NOT NULL DEFAULT FALSE");
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_scheduler (id INTEGER PRIMARY KEY CHECK (id=1), last_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_drops (id BIGSERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, message_id BIGINT, amount BIGINT NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'open', winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("INSERT INTO periodic_reward_scheduler(id,last_run_at) VALUES(1,NOW()) ON CONFLICT(id) DO NOTHING");
@@ -81,7 +82,12 @@ bot.use(async (ctx, next) => {
   if (ctx.chat?.type === "private") {
     const text = ctx.message?.text || "";
     if (/^\/(?:start|help|ai)(?:@\w+)?(?:\s|$)/i.test(text)) {
-      if (ctx.from) await ensureUser(ctx.from);
+      if (ctx.from) {
+        await ensureUser(ctx.from);
+        if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
+          await pool.query("UPDATE users SET started_bot=TRUE WHERE user_id=$1", [String(ctx.from.id)]);
+        }
+      }
       return next();
     }
     return;
@@ -658,9 +664,27 @@ bot.on("new_chat_members", async ctx => {
   try {
     if (!ctx.chat || String(ctx.chat.id) !== groupId) return;
     const newMembers = ctx.message?.new_chat_members || [];
-    const ownerJoined = newMembers.some(member => String(member.id) === INFINITE_USER_ID);
-    if (!ownerJoined) return;
-    await ctx.reply("👑 خوش آمدید رئیس!\nرئیس ربات وارد گروه شد.");
+    for (const member of newMembers) {
+      if (member.is_bot) continue;
+      await ensureUser(member);
+      const status = await pool.query("SELECT started_bot FROM users WHERE user_id=$1", [String(member.id)]);
+      if (status.rows[0]?.started_bot) continue;
+      const username = bot.botInfo?.username;
+      if (!username) {
+        console.error("WELCOME START LINK ERROR: bot username is unavailable.");
+        continue;
+      }
+      await ctx.telegram.sendMessage(ctx.chat.id,
+        "👋 خوش آمدی " + displayName(member) + "!\nبرای اینکه بتوانی از امکانات ربات استفاده کنی، اول ربات را استارت کن و بعد در گروه پیام بده.",
+        {
+          reply_to_message_id: ctx.message.message_id,
+          allow_sending_without_reply: true,
+          reply_markup: {
+            inline_keyboard: [[{ text: "🚀 استارت ربات", url: "https://t.me/" + username + "?start=group_welcome" }]]
+          }
+        }
+      );
+    }
   } catch (error) {
     console.error("OWNER WELCOME ERROR:", error?.message || error);
   }
