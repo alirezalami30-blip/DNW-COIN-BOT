@@ -11,4 +11,4 @@ crons = ["* * * * *"]
 
 [[hyperdrive]]
 binding = "HYPERDRIVE"
-id = "00000000000000000000000000000000"
+id = "b9c1d4dc26c741ee9f9d42c5ce9e3263"
