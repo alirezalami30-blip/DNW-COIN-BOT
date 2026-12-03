@@ -539,9 +539,9 @@ bot.action(/^reward_claim:(\d+)$/,async ctx=>{
     drop=found.rows[0];
     if(String(drop.chat_id)!==String(ctx.chat?.id))throw new Error("WRONG_CHAT");
     if(drop.status!=="open")throw new Error("ALREADY_CLAIMED");
-    const updated=await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2 RETURNING balance",[String(drop.amount),String(user.id)]);
+    const updated=await client.query("UPDATE users SET balance=CASE WHEN is_infinite=TRUE THEN balance ELSE balance+$1 END WHERE user_id=$2 RETURNING balance,is_infinite",[String(drop.amount),String(user.id)]);
     if(!updated.rowCount)throw new Error("USER_NOT_REGISTERED");
-    newBalance=updated.rows[0].balance;
+    newBalance=updated.rows[0].is_infinite ? "∞ بی‌نهایت" : money(updated.rows[0].balance)+" کوین";
     await client.query("UPDATE periodic_reward_drops SET status='claimed',winner_id=$1 WHERE id=$2",[String(user.id),dropId]);
     await client.query("COMMIT");started=false;
   }catch(error){
@@ -557,7 +557,7 @@ bot.action(/^reward_claim:(\d+)$/,async ctx=>{
     await ctx.editMessageText("🎁 این جایزه دریافت شد!\n🏆 برنده: "+displayName(user)+"\n💎 مبلغ جایزه: "+money(drop.amount)+" کوین");
   }catch(error){console.error("REWARD MESSAGE UPDATE ERROR:",error.description||error.message);}
   try{
-    await ctx.telegram.sendMessage(ctx.chat.id,"🎉 زودتر از همه جایزه "+money(drop.amount)+" سکه را گرفت!\n👤 برنده: "+displayName(user)+"\n💰 موجودی جدید: "+money(newBalance)+" کوین",{reply_to_message_id:ctx.callbackQuery.message.message_id});
+    await ctx.telegram.sendMessage(ctx.chat.id,"🎉 زودتر از همه جایزه "+money(drop.amount)+" سکه را گرفت!\n👤 برنده: "+displayName(user)+"\n💰 موجودی جدید: "+newBalance,{reply_to_message_id:ctx.callbackQuery.message.message_id});
   }catch(error){console.error("REWARD WINNER ANNOUNCEMENT ERROR:",error.description||error.message);}
 });
 async function runAutomaticPeriodicReward() {
