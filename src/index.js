@@ -1,6 +1,7 @@
 require("dotenv").config();
 const { Telegraf } = require("telegraf");
 const { Pool } = require("pg");
+const { randomInt } = require("crypto");
 const fs = require("fs");
 const path = require("path");
 
@@ -412,8 +413,12 @@ bot.action(/^dice_accept:(\d+)$/, async ctx => {
       }
     }
 
-    const creatorRoll = Math.floor(Math.random()*6)+1;
-    const acceptorRoll = Math.floor(Math.random()*6)+1;
+    let creatorRoll = randomInt(1, 7);
+    let acceptorRoll = randomInt(1, 7);
+    while (creatorRoll === acceptorRoll) {
+      creatorRoll = randomInt(1, 7);
+      acceptorRoll = randomInt(1, 7);
+    }
     let winner = null;
     if (creatorRoll > acceptorRoll) winner = String(challenge.creator_id);
     else if (acceptorRoll > creatorRoll) winner = challengerId;
