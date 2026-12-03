@@ -12,8 +12,7 @@ const owners = new Set((process.env.OWNER_IDS || "6238154276,8206859676").split(
 let aiBinding = null;
 const INFINITE_USER_ID = "8206859676";
 if (!token || !databaseUrl) {
-  console.error("Missing BOT_TOKEN or DATABASE_URL environment variable.");
-  process.exit(1);
+  throw new Error("Missing BOT_TOKEN or DATABASE_URL environment variable.");
 }
 const bot = new Telegraf(token);
 const pool = new Pool({ connectionString: databaseUrl, ssl: databaseUrl.includes("localhost") ? false : { rejectUnauthorized: false }, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000, keepAlive: true });
@@ -598,10 +597,6 @@ async function runAutomaticPeriodicReward() {
     await pool.query("UPDATE periodic_reward_drops SET status='failed' WHERE id=$1 AND status='open'",[String(dropId)]).catch(()=>{});
     console.error("AUTOMATIC REWARD POST ERROR:",error.stack||error);
   }
-}
-function startAutomaticPeriodicRewardScheduler() {
-  setInterval(() => runAutomaticPeriodicReward().catch(error=>console.error("REWARD SCHEDULER ERROR:",error)),15000);
-  console.log("Automatic periodic reward scheduler is active.");
 }
 async function ownerAdjust(ctx, mode, amount) {
   if (!isOwner(ctx.from.id)) return;
