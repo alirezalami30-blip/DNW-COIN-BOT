@@ -5,8 +5,8 @@
   "description": "Persian Telegram group coin bot",
   "main": "src/worker.js",
   "scripts": {
-    "start": "node src/index.js",
     "dev": "wrangler dev",
+    "start": "wrangler dev",
     "deploy": "wrangler deploy"
   },
   "engines": {
