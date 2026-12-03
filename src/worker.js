@@ -27,7 +27,36 @@ export default {
     console.log("WORKER REQUEST:", request.method, url.pathname);
 
     if (url.pathname === "/health") {
-      return Response.json({ ok: true, service: "DNW COIN BOT", runtime: "cloudflare-workers" });
+      try {
+        const app = await loadApp(env);
+        const me = await app.bot.telegram.getMe();
+        const webhook = await app.bot.telegram.getWebhookInfo();
+        return Response.json({
+          ok: true,
+          service: "DNW COIN BOT",
+          runtime: "cloudflare-workers",
+          bot: { username: me.username, id: me.id },
+          group: { configured: Boolean(env.GROUP_ID), id: env.GROUP_ID || null },
+          webhook: {
+            configured: Boolean(webhook.url),
+            url: webhook.url || null,
+            pending_update_count: webhook.pending_update_count || 0,
+            last_error_date: webhook.last_error_date || null,
+            last_error_message: webhook.last_error_message || null,
+            allowed_updates: webhook.allowed_updates || []
+          }
+        });
+      } catch (error) {
+        console.error("HEALTH CHECK ERROR:", error?.stack || error);
+        return Response.json({
+          ok: false,
+          error: String(error?.message || error).slice(0, 250),
+          botTokenPresent: Boolean(env.BOT_TOKEN),
+          databaseBindingPresent: Boolean(env.HYPERDRIVE?.connectionString),
+          webhookSecretPresent: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
+          groupConfigured: Boolean(env.GROUP_ID)
+        }, { status: 500 });
+      }
     }
 
     if (url.pathname === "/setup" && request.method === "GET") {
