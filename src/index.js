@@ -673,7 +673,7 @@ bot.hears(/^پنل کوین بسته شود$/i,async ctx=>{
 });
 bot.hears(/^(?:[0-9۰-۹٠-٩,٬،]+|لغو)$/i,async(ctx,next)=>{
   const id=String(ctx.from?.id),p=pendingPanelInputs.get(id);
-  if(!p||p.chatId!==String(ctx.chat?.id)||Number(ctx.message?.reply_to_message?.message_id)!==Number(p.promptId))return next();
+  if(!p||p.chatId!==String(ctx.chat?.id))return next();
   if(ctx.message.text==="لغو"){pendingPanelInputs.delete(id);return ctx.reply("❎ تغییر تنظیمات لغو شد.");}
   const raw=normalizeDigits(ctx.message.text).replace(/[,٬،]/g,"");
   if(!/^\d{1,15}$/.test(raw))return ctx.reply("عدد معتبر نیست؛ دوباره تلاش کن.");
