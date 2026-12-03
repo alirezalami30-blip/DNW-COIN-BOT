@@ -581,9 +581,9 @@ async function getCoinPanelView(draft=null) {
   const interval=await getSetting("periodic_reward_interval_minutes","2");
   const daily=await getSetting("daily_reward_amount","1000");
   const games=await getSetting("games_enabled","true");
-  const msg="🛠 پنل مدیریت DNW COIN\\n🎁 جایزه خودکار: "+money(amount)+" کوین\\n⏱ فاصله قرعه‌کشی: "+interval+" دقیقه\\n🌅 روزانه: "+money(daily)+" کوین\\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
+  const msg="🛠 پنل مدیریت DNW COIN\n🎁 جایزه خودکار: "+money(amount)+" کوین\n⏱ فاصله قرعه‌کشی: "+interval+" دقیقه\n🌅 روزانه: "+money(daily)+" کوین\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
   const draftNames={periodic_reward_amount:"مبلغ جایزه",periodic_reward_interval_minutes:"فاصله جایزه",daily_reward_amount:"مبلغ روزانه"};
-  const draftText=draft?"\\n\\n📝 تغییر ذخیره‌نشده: "+draftNames[draft.key]+" = "+money(draft.value)+(draft.isInterval?" دقیقه":" کوین")+"\\nبرای نهایی‌کردن، دکمه «اعمال تغییرات» را بزن.":"";
+  const draftText=draft?"\n\n📝 تغییر ذخیره‌نشده: "+draftNames[draft.key]+" = "+money(draft.value)+(draft.isInterval?" دقیقه":" کوین")+"\nبرای نهایی‌کردن، دکمه «اعمال تغییرات» را بزن.":"";
   const kb={inline_keyboard:[
     [{text:"🎁 مبلغ جایزه",callback_data:"coinpanel:amount"},{text:"⏱ فاصله جایزه",callback_data:"coinpanel:interval"}],
     [{text:"🌅 جایزه روزانه",callback_data:"coinpanel:daily"}],
@@ -646,12 +646,12 @@ bot.action(/^coinpanelapply:(yes|no)$/,async ctx=>{
   if(ctx.match[1]==="no"){
     pendingPanelDrafts.delete(id);
     const {msg,kb}=await getCoinPanelView();
-    return ctx.editMessageText(msg+"\\n\\n❎ تغییر لغو شد.",{reply_markup:kb});
+    return ctx.editMessageText(msg+"\n\n❎ تغییر لغو شد.",{reply_markup:kb});
   }
   await setSetting(draft.key,draft.value);
   pendingPanelDrafts.delete(id);
   const {msg,kb}=await getCoinPanelView();
-  await ctx.editMessageText(msg+"\\n\\n✅ تغییرات ذخیره و اعمال شد.",{reply_markup:kb});
+  await ctx.editMessageText(msg+"\n\n✅ تغییرات ذخیره و اعمال شد.",{reply_markup:kb});
 });
 bot.hears(/^پنل کوین بسته شود$/i,async ctx=>{
   if(!isSuperOwner(ctx.from?.id))return ctx.reply("⛔ فقط مدیر اصلی اجازه بستن پنل را دارد.");
@@ -670,7 +670,7 @@ bot.hears(/^(?:[0-9۰-۹٠-٩,٬،]+|لغو)$/i,async(ctx,next)=>{
   if(!p||p.chatId!==String(ctx.chat?.id)||Number(ctx.message?.reply_to_message?.message_id)!==Number(p.promptId))return next();
   if(ctx.message.text==="لغو"){pendingPanelInputs.delete(id);return ctx.reply("❎ تغییر تنظیمات لغو شد.");}
   const raw=normalizeDigits(ctx.message.text).replace(/[,٬،]/g,"");
-  if(!/^\\d{1,15}$/.test(raw))return ctx.reply("عدد معتبر نیست؛ دوباره تلاش کن.");
+  if(!/^\d{1,15}$/.test(raw))return ctx.reply("عدد معتبر نیست؛ دوباره تلاش کن.");
   const n=BigInt(raw),isInterval=p.key==="periodic_reward_interval_minutes";
   if(n<1n||n>(isInterval?10080n:1000000000000000n))return ctx.reply(isInterval?"فاصله باید بین ۱ تا ۱۰۰۸۰ دقیقه باشد.":"مبلغ باید بین ۱ تا ۱٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰٬۰۰۰ باشد.");
   pendingPanelInputs.delete(id);
@@ -686,7 +686,7 @@ bot.hears(/^(?:[0-9۰-۹٠-٩,٬،]+|لغو)$/i,async(ctx,next)=>{
       console.error("PANEL DRAFT UPDATE ERROR:",error.description||error.message);
     }
   }
-  return ctx.reply("🔎 مقدار واردشده: "+money(raw)+(isInterval?" دقیقه":" کوین")+"\\nبرای ذخیره، روی «اعمال شود» بزن.",{reply_markup:{inline_keyboard:[[{text:"✅ اعمال شود",callback_data:"coinpanelapply:yes"},{text:"❌ لغو",callback_data:"coinpanelapply:no"}]]}});
+  return ctx.reply("🔎 مقدار واردشده: "+money(raw)+(isInterval?" دقیقه":" کوین")+"\nبرای ذخیره، روی «اعمال شود» بزن.",{reply_markup:{inline_keyboard:[[{text:"✅ اعمال شود",callback_data:"coinpanelapply:yes"},{text:"❌ لغو",callback_data:"coinpanelapply:no"}]]}});
 });
 async function runAutomaticPeriodicReward() {
   if (!groupId) return;
