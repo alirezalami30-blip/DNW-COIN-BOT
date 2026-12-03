@@ -584,13 +584,13 @@ async function getCoinPanelView(draft=null) {
   const games=await getSetting("games_enabled","true");
   const msg="🛠 پنل مدیریت DNW COIN\n🎁 جایزه خودکار: "+money(amount)+" کوین\n⏱ فاصله قرعه‌کشی: "+interval+" دقیقه\n🌅 روزانه: "+money(daily)+" کوین\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
   const draftNames={periodic_reward_amount:"مبلغ جایزه",periodic_reward_interval_minutes:"فاصله جایزه",daily_reward_amount:"مبلغ روزانه"};
-  const draftText=draft?"\n\n📝 تغییر ذخیره‌نشده: "+draftNames[draft.key]+" = "+money(draft.value)+(draft.isInterval?" دقیقه":" کوین")+"\nبرای نهایی‌کردن، دکمه «اعمال تغییرات» را بزن.":"";
+  const draftText=draft?"\\n\\n📝 تغییر ذخیره‌نشده: "+draftNames[draft.key]+" = "+money(draft.value)+(draft.isInterval?" دقیقه":" کوین")+"\\nبرای نهایی‌کردن، دکمه «اعمال تغییرات» را بزن.":"\\n\\nℹ️ عدد تنظیم دلخواه را وارد کن؛ سپس دکمه «اعمال تغییرات» را بزن.";
   const kb={inline_keyboard:[
     [{text:"🎁 مبلغ جایزه",callback_data:"coinpanel:amount"},{text:"⏱ فاصله جایزه",callback_data:"coinpanel:interval"}],
     [{text:"🌅 جایزه روزانه",callback_data:"coinpanel:daily"}],
     [{text:"👥 لیست موجودی کاربران",callback_data:"coinusers:0"}],
     [{text:games==="true"?"🔴 خاموش‌کردن بازی‌ها":"🟢 روشن‌کردن بازی‌ها",callback_data:"coinpanel:toggle"}],
-    ...(draft?[[{text:"✅ اعمال تغییرات",callback_data:"coinpanelapply:yes"},{text:"❌ لغو تغییر",callback_data:"coinpanelapply:no"}]]:[]),
+    [{text:"✅ اعمال تغییرات",callback_data:"coinpanelapply:yes"},{text:"❌ لغو تغییر",callback_data:"coinpanelapply:no"}],
     [{text:"🔄 بروزرسانی",callback_data:"coinpanel:home"}]
   ]};
   return {msg:msg+draftText,kb};
