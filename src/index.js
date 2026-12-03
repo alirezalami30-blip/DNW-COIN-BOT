@@ -59,6 +59,10 @@ async function init() {
   // Keep the primary account's infinite flag authoritative in the database.
   await pool.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1", [INFINITE_USER_ID]);
 }
+async function checkDatabase() {
+  const result = await pool.query("SELECT 1 AS ok");
+  return result.rows[0]?.ok === 1;
+}
 async function ensureUser(u) {
   if (!u || u.is_bot) return;
   await pool.query(
@@ -768,5 +772,6 @@ module.exports = {
   init,
   runAutomaticPeriodicReward,
   runWeeklyCoinInterest,
-  setAiBinding(binding) { aiBinding = binding; }
+  setAiBinding(binding) { aiBinding = binding; },
+  checkDatabase
 };
