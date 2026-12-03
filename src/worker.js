@@ -34,6 +34,7 @@ export default {
         return new Response("Forbidden", { status: 403 });
       }
       try {
+        if (!env.TELEGRAM_WEBHOOK_SECRET) throw new Error("Missing TELEGRAM_WEBHOOK_SECRET secret.");
         const app = await loadApp(env);
         const webhookUrl = new URL("/telegram", url.origin).toString();
         await app.bot.telegram.setWebhook(webhookUrl, {
