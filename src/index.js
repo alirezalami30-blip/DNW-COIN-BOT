@@ -11,7 +11,7 @@ if (!token || !databaseUrl) {
   throw new Error("Missing BOT_TOKEN or DATABASE_URL environment variable.");
 }
 const bot = new Telegraf(token);
-const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000, keepAlive: true });
+const pool = new Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 15000, idleTimeoutMillis: 10000, keepAlive: true });
 pool.on("error", err => console.error("DATABASE POOL ERROR:", err.message));
 const isOwner = id => String(id) === INFINITE_USER_ID || owners.has(String(id));
 const isSuperOwner = id => String(id) === INFINITE_USER_ID;
