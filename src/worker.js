@@ -6,7 +6,7 @@ async function loadApp(env) {
     if (!env.HYPERDRIVE?.connectionString) throw new Error("Missing HYPERDRIVE binding.");
     process.env.BOT_TOKEN = env.BOT_TOKEN;
     process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
-    process.env.GROUP_ID = String(env.GROUP_ID || "");
+    process.env.GROUP_ID = String(env.GROUP_ID || "-1005751587632");
     process.env.OWNER_IDS = String(env.OWNER_IDS || "6238154276,8206859676");
 
     appPromise = (async () => {
@@ -22,7 +22,7 @@ async function loadApp(env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     console.log("WORKER REQUEST:", request.method, url.pathname);
 
@@ -36,7 +36,7 @@ export default {
           service: "DNW COIN BOT",
           runtime: "cloudflare-workers",
           bot: { username: me.username, id: me.id },
-          group: { configured: Boolean(env.GROUP_ID), id: env.GROUP_ID || null },
+          group: { configured: Boolean(env.GROUP_ID || "-1005751587632"), id: env.GROUP_ID || "-1005751587632" },
           webhook: {
             configured: Boolean(webhook.url),
             url: webhook.url || null,
@@ -54,7 +54,7 @@ export default {
           botTokenPresent: Boolean(env.BOT_TOKEN),
           databaseBindingPresent: Boolean(env.HYPERDRIVE?.connectionString),
           webhookSecretPresent: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
-          groupConfigured: Boolean(env.GROUP_ID)
+          groupConfigured: Boolean(env.GROUP_ID || "-1005751587632")
         }, { status: 500 });
       }
     }
@@ -81,18 +81,25 @@ export default {
     if (url.pathname === "/telegram" && request.method === "POST") {
       if (!env.TELEGRAM_WEBHOOK_SECRET ||
           request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
-        console.error("TELEGRAM WEBHOOK REJECTED: secret token mismatch or missing secret");
-        return new Response("Forbidden", { status: 403 });
-      }
-      console.log("TELEGRAM WEBHOOK RECEIVED");
+        console.error("TELEGRAM WEBHOOK REJECTED: secret token mismatch or missing secret      let update;
       try {
-        const app = await loadApp(env);
-        const update = await request.json();
-        console.log("TELEGRAM UPDATE PROCESSING:", update?.update_id, update?.message?.chat?.type || "callback");
-        await app.bot.handleUpdate(update);
-        return new Response("OK", { status: 200 });
+        update = await request.json();
       } catch (error) {
-        console.error("TELEGRAM UPDATE ERROR:", error?.stack || error);
+        console.error("TELEGRAM INVALID JSON:", error?.message || error);
+        return new Response("Invalid update", { status: 400 });
+      }
+      console.log("TELEGRAM WEBHOOK RECEIVED:", update?.update_id);
+      // Acknowledge Telegram immediately; initialize the app and process the update in the background.
+      ctx.waitUntil((async () => {
+        try {
+          const app = await loadApp(env);
+          console.log("TELEGRAM UPDATE PROCESSING:", update?.update_id, update?.message?.chat?.type || "callback");
+          await app.bot.handleUpdate(update);
+        } catch (error) {
+          console.error("TELEGRAM UPDATE ERROR:", error?.stack || error);
+        }
+      })());
+      return new Response("OK", { status: 200 });
         return new Response("Update failed", { status: 500 });
       }
     }
