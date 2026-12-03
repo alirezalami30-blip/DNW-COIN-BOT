@@ -85,37 +85,43 @@ async function ensureContext(ctx) {
   return true;
 }
 bot.use(async (ctx, next) => {
+  // Allow normal commands in private chat; previously all but /start, /help
+  // and /ai were silently discarded here.
   if (ctx.chat?.type === "private") {
-    const text = ctx.message?.text || "";
-    if (/^\/(?:start|help|ai)(?:@\w+)?(?:\s|$)/i.test(text)) {
-      if (ctx.from) {
-        await ensureUser(ctx.from);
-        if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
-          await pool.query("UPDATE users SET started_bot=TRUE WHERE user_id=$1", [String(ctx.from.id)]);
-        }
+    if (ctx.from) {
+      await ensureUser(ctx.from);
+      const text = ctx.message?.text || "";
+      if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await pool.query("UPDATE users SET started_bot=TRUE WHERE user_id=$1", [String(ctx.from.id)]);
       }
-      return next();
     }
-    return;
+    return next();
   }
-  if (!groupId) {
-    const chatType = ctx.chat?.type;
-    const text = ctx.message?.text || "";
-    if ((chatType === "group" || chatType === "supergroup") &&
-        ctx.from && isOwner(ctx.from.id) &&
-        /^\/groupid(?:@\w+)?$/i.test(text)) {
-      await ctx.reply("🆔 شناسه این گروه:\n" + ctx.chat.id);
+
+  if (ctx.chat?.type === "group" || ctx.chat?.type === "supergroup") {
+    if (!groupId) {
+      const text = ctx.message?.text || "";
+      if (ctx.from && isOwner(ctx.from.id) && /^\/groupid(?:@\w+)?$/i.test(text)) {
+        await ctx.reply("🆔 شناسه این گروه:\n" + ctx.chat.id);
+      }
+      return;
     }
-    return;
-  }
-  if (!(await ensureContext(ctx))) return;
-  if (ctx.from) {
-    await ensureUser(ctx.from);
-    await pool.query("UPDATE users SET last_seen_group_at=NOW() WHERE user_id=$1",[String(ctx.from.id)]);
-  }
-  if (ctx.message?.reply_to_message?.from) {
-    await ensureUser(ctx.message.reply_to_message.from);
-    await pool.query("UPDATE users SET last_seen_group_at=NOW() WHERE user_id=$1",[String(ctx.message.reply_to_message.from.id)]);
+    if (!(await ensureContext(ctx))) return;
+
+    // One upsert records the sender and activity timestamp together.
+    if (ctx.from && !ctx.from.is_bot) {
+      await pool.query(
+        "INSERT INTO users(user_id,display_name,last_seen_group_at) VALUES($1,$2,NOW()) ON CONFLICT(user_id) DO UPDATE SET display_name=EXCLUDED.display_name,last_seen_group_at=NOW()",
+        [String(ctx.from.id), displayName(ctx.from)]
+      );
+    }
+    const repliedUser = ctx.message?.reply_to_message?.from;
+    if (repliedUser && !repliedUser.is_bot) {
+      await pool.query(
+        "INSERT INTO users(user_id,display_name,last_seen_group_at) VALUES($1,$2,NOW()) ON CONFLICT(user_id) DO UPDATE SET display_name=EXCLUDED.display_name,last_seen_group_at=NOW()",
+        [String(repliedUser.id), displayName(repliedUser)]
+      );
+    }
   }
   return next();
 });
