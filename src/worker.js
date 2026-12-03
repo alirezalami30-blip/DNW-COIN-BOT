@@ -71,6 +71,7 @@ export default {
     try {
       const app = await loadApp(env);
       await app.runAutomaticPeriodicReward();
+      await app.runWeeklyCoinInterest();
     } catch (error) {
       console.error("SCHEDULED REWARD ERROR:", error?.stack || error);
     }
