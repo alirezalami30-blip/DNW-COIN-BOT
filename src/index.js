@@ -36,8 +36,9 @@ async function init() {
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_group_at TIMESTAMPTZ");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS started_bot BOOLEAN NOT NULL DEFAULT FALSE");
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_scheduler (id INTEGER PRIMARY KEY CHECK (id=1), last_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
-  await pool.query("CREATE TABLE IF NOT EXISTS coin_interest_scheduler (id INTEGER PRIMARY KEY CHECK (id=1), last_applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
-  await pool.query("INSERT INTO coin_interest_scheduler(id,last_applied_at) VALUES(1,NOW()) ON CONFLICT(id) DO NOTHING");
+  await pool.query("CREATE TABLE IF NOT EXISTS coin_interest_scheduler (id INTEGER PRIMARY KEY CHECK (id=1), last_applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), last_applied_week TEXT)");
+  await pool.query("ALTER TABLE coin_interest_scheduler ADD COLUMN IF NOT EXISTS last_applied_week TEXT");
+  await pool.query("INSERT INTO coin_interest_scheduler(id,last_applied_at,last_applied_week) VALUES(1,NOW(),NULL) ON CONFLICT(id) DO NOTHING");
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_drops (id BIGSERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, message_id BIGINT, amount BIGINT NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'open', winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("INSERT INTO periodic_reward_scheduler(id,last_run_at) VALUES(1,NOW()) ON CONFLICT(id) DO NOTHING");
   await pool.query("INSERT INTO bot_settings(key,value) VALUES ('periodic_reward_amount','1000'),('periodic_reward_interval_minutes','2'),('daily_reward_amount','1000'),('games_enabled','true') ON CONFLICT(key) DO NOTHING");
@@ -606,6 +607,17 @@ async function runAutomaticPeriodicReward() {
 
 async function runWeeklyCoinInterest() {
   if (!groupId) return;
+  // Run once on the Friday calendar date in Iran; the minute cron retries safely.
+  const iranParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tehran",
+    weekday: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const parts = Object.fromEntries(iranParts.map(part => [part.type, part.value]));
+  if (parts.weekday !== "Fri") return;
+  const iranWeekKey = parts.year + "-" + parts.month + "-" + parts.day;
   const client = await pool.connect();
   let started = false;
   let creditedUsers = 0;
@@ -614,21 +626,25 @@ async function runWeeklyCoinInterest() {
     await client.query("BEGIN");
     started = true;
     await client.query("SELECT pg_advisory_xact_lock($1::bigint)", ["7319042202"]);
-    await client.query("INSERT INTO coin_interest_scheduler(id,last_applied_at) VALUES(1,NOW()) ON CONFLICT(id) DO NOTHING");
-    const due = await client.query(
-      "SELECT EXTRACT(EPOCH FROM (NOW()-last_applied_at)) AS elapsed_seconds FROM coin_interest_scheduler WHERE id=1 FOR UPDATE"
+    await client.query("INSERT INTO coin_interest_scheduler(id,last_applied_at,last_applied_week) VALUES(1,NOW(),NULL) ON CONFLICT(id) DO NOTHING");
+    await client.query("ALTER TABLE coin_interest_scheduler ADD COLUMN IF NOT EXISTS last_applied_week TEXT");
+    const scheduler = await client.query(
+      "SELECT last_applied_week FROM coin_interest_scheduler WHERE id=1 FOR UPDATE"
     );
-    if (Number(due.rows[0].elapsed_seconds) < 7 * 24 * 60 * 60) {
+    if (scheduler.rows[0]?.last_applied_week === iranWeekKey) {
       await client.query("ROLLBACK");
       started = false;
       return;
     }
     const updated = await client.query(
-      "UPDATE users SET balance = balance + FLOOR(balance::numeric * 30 / 100)::bigint WHERE is_infinite=FALSE AND balance>0 RETURNING FLOOR((balance::numeric * 30 / 130))::bigint AS credited_interest"
+      "UPDATE users SET balance = balance + FLOOR(balance::numeric * 30 / 100)::bigint WHERE is_infinite=FALSE AND balance>0 AND last_seen_group_at IS NOT NULL RETURNING FLOOR((balance::numeric * 30 / 130))::bigint AS credited_interest"
     );
     creditedUsers = updated.rowCount;
     for (const row of updated.rows) totalInterest += BigInt(row.credited_interest || 0);
-    await client.query("UPDATE coin_interest_scheduler SET last_applied_at=NOW() WHERE id=1");
+    await client.query(
+      "UPDATE coin_interest_scheduler SET last_applied_at=NOW(),last_applied_week=$1 WHERE id=1",
+      [iranWeekKey]
+    );
     await client.query("COMMIT");
     started = false;
   } catch (error) {
@@ -638,16 +654,14 @@ async function runWeeklyCoinInterest() {
   } finally {
     client.release();
   }
-  if (creditedUsers > 0) {
-    try {
-      await bot.telegram.sendMessage(
-        groupId,
-        "📈 سود هفتگی کوین‌ها اعمال شد!\n👥 تعداد دریافت‌کنندگان: " + creditedUsers +
-        "\n💎 مجموع سود پرداخت‌شده: " + money(totalInterest) + " کوین\n📊 نرخ سود: ۳۰٪"
-      );
-    } catch (error) {
-      console.error("WEEKLY INTEREST ANNOUNCEMENT ERROR:", error?.message || error);
-    }
+  try {
+    await bot.telegram.sendMessage(
+      groupId,
+      "📈 سود هفتگی جمعه اعمال شد! (به وقت ایران)\n👥 تعداد دریافت‌کنندگان: " + creditedUsers +
+      "\n💎 مجموع سود پرداخت‌شده: " + money(totalInterest) + " کوین\n📊 نرخ سود: ۳۰٪"
+    );
+  } catch (error) {
+    console.error("WEEKLY INTEREST ANNOUNCEMENT ERROR:", error?.message || error);
   }
 }
 
