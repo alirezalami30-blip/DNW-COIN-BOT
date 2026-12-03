@@ -103,20 +103,20 @@ export default {
       }
 
       console.log("TELEGRAM WEBHOOK RECEIVED:", update?.update_id);
-      // Process the update before acknowledging it. Returning 200 before the
-      // background task finishes can silently lose updates when the Worker
-      // isolate is stopped or the database is temporarily unavailable.
-      try {
-        const app = await loadApp(env);
-        console.log("TELEGRAM UPDATE PROCESSING:", update?.update_id, update?.message?.chat?.type || "callback");
-        await app.bot.handleUpdate(update);
-        console.log("TELEGRAM UPDATE PROCESSED:", update?.update_id);
-        return new Response("OK", { status: 200 });
-      } catch (error) {
-        console.error("TELEGRAM UPDATE ERROR:", error?.stack || error);
-        // Ask Telegram to retry transient failures instead of silently dropping them.
-        return new Response("Temporary update processing failure", { status: 503 });
-      }
+      // Acknowledge Telegram immediately. Keep processing alive with waitUntil
+      // so slow database queries do not cause Telegram webhook read timeouts.
+      ctx.waitUntil((async () => {
+        try {
+          const app = await loadApp(env);
+          console.log("TELEGRAM UPDATE PROCESSING:", update?.update_id, update?.message?.chat?.type || "callback");
+          await app.bot.handleUpdate(update);
+          console.log("TELEGRAM UPDATE PROCESSED:", update?.update_id);
+        } catch (error) {
+          console.error("TELEGRAM UPDATE BACKGROUND ERROR:", update?.update_id, error?.stack || error);
+        }
+      })());
+
+      return new Response("OK", { status: 200 });
     }
 
     return new Response("DNW COIN BOT Worker", { status: 200 });
