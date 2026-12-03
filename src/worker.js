@@ -1,0 +1,77 @@
+let appPromise;
+
+async function loadApp(env) {
+  if (!appPromise) {
+    if (!env.BOT_TOKEN) throw new Error("Missing BOT_TOKEN secret.");
+    if (!env.HYPERDRIVE?.connectionString) throw new Error("Missing HYPERDRIVE binding.");
+    process.env.BOT_TOKEN = env.BOT_TOKEN;
+    process.env.DATABASE_URL = env.HYPERDRIVE.connectionString;
+    process.env.GROUP_ID = String(env.GROUP_ID || "");
+    process.env.OWNER_IDS = String(env.OWNER_IDS || "6238154276,8206859676");
+
+    appPromise = (async () => {
+      const loaded = await import("./index.js");
+      const app = loaded.default || loaded;
+      app.setAiBinding(env.AI);
+      await app.init();
+      app.bot.botInfo = await app.bot.telegram.getMe();
+      return app;
+    })();
+  }
+  return appPromise;
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/health") {
+      return Response.json({ ok: true, service: "DNW COIN BOT", runtime: "cloudflare-workers" });
+    }
+
+    if (url.pathname === "/setup" && request.method === "GET") {
+      if (!env.SETUP_SECRET || url.searchParams.get("key") !== env.SETUP_SECRET) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      try {
+        const app = await loadApp(env);
+        const webhookUrl = new URL("/telegram", url.origin).toString();
+        await app.bot.telegram.setWebhook(webhookUrl, {
+          secret_token: env.TELEGRAM_WEBHOOK_SECRET,
+          allowed_updates: ["message", "callback_query"]
+        });
+        return new Response("Webhook configured. DNW COIN BOT is ready.", { status: 200 });
+      } catch (error) {
+        console.error("WEBHOOK SETUP ERROR:", error?.stack || error);
+        return new Response("Webhook setup failed. Check Worker secrets and Hyperdrive binding.", { status: 500 });
+      }
+    }
+
+    if (url.pathname === "/telegram" && request.method === "POST") {
+      if (!env.TELEGRAM_WEBHOOK_SECRET ||
+          request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.TELEGRAM_WEBHOOK_SECRET) {
+        return new Response("Forbidden", { status: 403 });
+      }
+      try {
+        const app = await loadApp(env);
+        const update = await request.json();
+        await app.bot.handleUpdate(update);
+        return new Response("OK", { status: 200 });
+      } catch (error) {
+        console.error("TELEGRAM UPDATE ERROR:", error?.stack || error);
+        return new Response("Update failed", { status: 500 });
+      }
+    }
+
+    return new Response("DNW COIN BOT Worker", { status: 200 });
+  },
+
+  async scheduled(controller, env) {
+    try {
+      const app = await loadApp(env);
+      await app.runAutomaticPeriodicReward();
+    } catch (error) {
+      console.error("SCHEDULED REWARD ERROR:", error?.stack || error);
+    }
+  }
+};
