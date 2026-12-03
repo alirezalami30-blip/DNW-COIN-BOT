@@ -129,7 +129,7 @@ async function sendHelp(ctx) {
     "• پروفایل — نمایش پروفایل و موجودی\n" +
     "• رتبه یا ثروتمندان — ۱۰ نفر برتر\n" +
     "• روزانه — دریافت ۱٬۰۰۰ کوین هر ۲۴ ساعت\n" +
-    "• جایزه — دریافت جایزه تنظیم‌شده در پنل؛ هر دوره فقط یک برنده\n" +
+    "• جایزه — نمایش وضعیت قرعه‌کشی خودکار و زمان دوره بعد\n" +
     "• تاس 100 — شرط‌بندی روی تاس؛ عدد ۴ تا ۶ برنده است\n" +
     "• شیرخط 100 شیر — حدس شیر یا خط با پرداخت ۲ برابر در برد\n" +
     "• تاریخچه — آخرین بازی‌ها و انتقال‌های دریافتی\n" +
@@ -581,7 +581,7 @@ async function getCoinPanelView() {
   const interval=await getSetting("periodic_reward_interval_minutes","2");
   const daily=await getSetting("daily_reward_amount","1000");
   const games=await getSetting("games_enabled","true");
-  const msg="🛠 پنل مدیریت DNW COIN\\n🎁 جایزه: "+money(amount)+" کوین\\n⏱ فاصله: "+interval+" دقیقه\\n🌅 روزانه: "+money(daily)+" کوین\\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
+  const msg="🛠 پنل مدیریت DNW COIN\\n🎁 جایزه خودکار: "+money(amount)+" کوین\\n⏱ فاصله قرعه‌کشی: "+interval+" دقیقه\\n🌅 روزانه: "+money(daily)+" کوین\\n🎮 بازی‌ها: "+(games==="true"?"روشن":"خاموش");
   const kb={inline_keyboard:[
     [{text:"🎁 مبلغ جایزه",callback_data:"coinpanel:amount"},{text:"⏱ فاصله جایزه",callback_data:"coinpanel:interval"}],
     [{text:"🌅 جایزه روزانه",callback_data:"coinpanel:daily"}],
