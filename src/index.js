@@ -82,6 +82,11 @@ async function ensureContext(ctx) {
   return true;
 }
 bot.use(async (ctx, next) => {
+  const incomingText = ctx.message?.text || "";
+  const isGroupChat = ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
+  // Subscription commands are intentionally silent in groups: no URL, button, or upsell text.
+  if (isGroupChat && (/^\/(?:subscription|subscribe|sub|اشتراک)(?:@\w+)?(?:\s|$)/i.test(incomingText) ||
+      /^(?:اشتراک|خرید اشتراک|تمدید اشتراک|مدیریت اشتراک)$/i.test(incomingText.trim()))) return;
   if (ctx.chat?.type === "private") {
     const text = ctx.message?.text || "";
     if (/^\/(?:start|help)(?:@\w+)?(?:\s|$)/i.test(text)) {
