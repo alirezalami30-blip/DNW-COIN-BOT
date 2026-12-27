@@ -128,6 +128,12 @@ bot.use(async (ctx, next) => {
     }
     return;
   }
+  // Let the primary owner inspect the current group ID even when GROUP_ID is already set.
+  if (isGroupChat && ctx.from && isOwner(ctx.from.id) &&
+      /^\/groupid(?:@\w+)?$/i.test(incomingText.trim())) {
+    await ctx.reply("🆔 شناسه این گروه:\\n" + ctx.chat.id);
+    return;
+  }
   if (!groupId) {
     const chatType = ctx.chat?.type;
     const text = ctx.message?.text || "";
