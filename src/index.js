@@ -38,6 +38,7 @@ async function init() {
   await pool.query("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS coin_panel_drafts (owner_id BIGINT PRIMARY KEY, chat_id BIGINT NOT NULL, setting_key TEXT NOT NULL, setting_value TEXT NOT NULL, is_interval BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_group_at TIMESTAMPTZ");
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS infinite_granted_at TIMESTAMPTZ");
   await pool.query("UPDATE users SET infinite_granted_at=COALESCE(infinite_granted_at,NOW()) WHERE is_infinite=TRUE AND user_id<>$1", [INFINITE_USER_ID]);
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_scheduler (id INTEGER PRIMARY KEY CHECK (id=1), last_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
@@ -66,8 +67,8 @@ async function init() {
 async function ensureUser(u) {
   if (!u || u.is_bot) return;
   await pool.query(
-    "INSERT INTO users(user_id, display_name) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET display_name=EXCLUDED.display_name",
-    [String(u.id), displayName(u)]
+    "INSERT INTO users(user_id, display_name, username) VALUES($1,$2,$3) ON CONFLICT(user_id) DO UPDATE SET display_name=EXCLUDED.display_name, username=COALESCE(EXCLUDED.username,users.username)",
+    [String(u.id), displayName(u), u.username || null]
   );
 }
 async function getSetting(key,fallback) { const r=await pool.query("SELECT value FROM bot_settings WHERE key=$1",[key]); return r.rows[0]?.value ?? fallback; }
@@ -139,6 +140,7 @@ async function sendHelp(ctx) {
     "• موجودی — نمایش موجودی خودت\n" +
     "• ریپلای روی پیام شخص + موجودی — نمایش موجودی او\n" +
     "• پروفایل — نمایش پروفایل و موجودی\n" +
+    "• ایدیش 123456789 — نمایش یوزرنیم مربوط به آیدی عددی\n" +
     "• رتبه یا ثروتمندان — ۱۰ نفر برتر\n" +
     "• روزانه — دریافت ۱٬۰۰۰ کوین هر ۲۴ ساعت\n" +
     "• جایزه — نمایش وضعیت جایزه دکمه‌ای و زمان دوره بعد\n" +
@@ -180,6 +182,13 @@ bot.hears(/^موجودی$/i, async ctx => {
     "💰 موجودی " + (target ? "این کاربر" : "شما") + ":\n" +
     "✨ " + balance + " Coin"
   );
+});
+bot.hears(/^ایدیش\\s+([0-9۰-۹٠-٩]{5,15})$/i, async ctx => {
+  const numericId = normalizeDigits(ctx.match[1]);
+  const result = await pool.query("SELECT username FROM users WHERE user_id=$1", [numericId]);
+  if (!result.rowCount) return replyToCommand(ctx, "⚠️ این آیدی هنوز در ربات ثبت نشده است؛ کاربر باید حداقل یک‌بار در گروه پیام بدهد.");
+  if (!result.rows[0].username) return replyToCommand(ctx, "ℹ️ برای این آیدی یوزرنیم ثبت‌شده‌ای وجود ندارد یا هنوز به‌روزرسانی نشده است.");
+  return replyToCommand(ctx, "👤 یوزرنیم این آیدی:\\n@" + result.rows[0].username);
 });
 bot.hears(/^پروفایل$/i, async ctx => {
   if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای نمایش پروفایل شخصی، با حساب خودت و نه به‌صورت ناشناس پیام بده.");
