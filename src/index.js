@@ -185,10 +185,25 @@ bot.hears(/^موجودی$/i, async ctx => {
 });
 bot.hears(/^ایدیش\s+([0-9۰-۹٠-٩]{5,15})$/i, async ctx => {
   const numericId = normalizeDigits(ctx.match[1]);
-  const result = await pool.query("SELECT username FROM users WHERE user_id=$1", [numericId]);
-  if (!result.rowCount) return replyToCommand(ctx, "⚠️ این آیدی هنوز در ربات ثبت نشده است؛ کاربر باید حداقل یک‌بار در گروه پیام بدهد.");
-  if (!result.rows[0].username) return replyToCommand(ctx, "ℹ️ برای این آیدی یوزرنیم ثبت‌شده‌ای وجود ندارد یا هنوز به‌روزرسانی نشده است.");
-  return replyToCommand(ctx, "@" + result.rows[0].username);
+  try {
+    // First use the latest username already observed by this bot.
+    const result = await pool.query("SELECT username FROM users WHERE user_id=$1", [numericId]);
+    if (result.rows[0]?.username) {
+      return replyToCommand(ctx, "@" + result.rows[0].username);
+    }
+
+    // Ask Telegram directly as a fallback. This only works when Telegram
+    // makes that user's chat/profile available to this bot.
+    const chat = await bot.telegram.getChat(numericId);
+    if (chat?.username) {
+      await ensureUser(chat);
+      return replyToCommand(ctx, "@" + chat.username);
+    }
+    return replyToCommand(ctx, "ℹ️ برای این آیدی یوزرنیم عمومی ثبت نشده است.");
+  } catch (error) {
+    console.error("USERNAME LOOKUP ERROR:", error.description || error.message);
+    return replyToCommand(ctx, "⚠️ تلگرام اجازه دسترسی به اطلاعات این آیدی را به ربات نمی‌دهد. کاربر باید قبلاً در گروهی که ربات عضو آن است پیام داده باشد یا ربات را شروع کرده باشد.");
+  }
 });
 bot.hears(/^پروفایل$/i, async ctx => {
   if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای نمایش پروفایل شخصی، با حساب خودت و نه به‌صورت ناشناس پیام بده.");
