@@ -188,7 +188,7 @@ bot.hears(/^ایدیش\s+([0-9۰-۹٠-٩]{5,15})$/i, async ctx => {
   const result = await pool.query("SELECT username FROM users WHERE user_id=$1", [numericId]);
   if (!result.rowCount) return replyToCommand(ctx, "⚠️ این آیدی هنوز در ربات ثبت نشده است؛ کاربر باید حداقل یک‌بار در گروه پیام بدهد.");
   if (!result.rows[0].username) return replyToCommand(ctx, "ℹ️ برای این آیدی یوزرنیم ثبت‌شده‌ای وجود ندارد یا هنوز به‌روزرسانی نشده است.");
-  return replyToCommand(ctx, "👤 یوزرنیم این آیدی:\n@" + result.rows[0].username);
+  return replyToCommand(ctx, "@" + result.rows[0].username);
 });
 bot.hears(/^پروفایل$/i, async ctx => {
   if (ctx.message?.sender_chat || ctx.from?.is_bot) return ctx.reply("⚠️ برای نمایش پروفایل شخصی، با حساب خودت و نه به‌صورت ناشناس پیام بده.");
