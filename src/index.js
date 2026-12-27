@@ -58,6 +58,8 @@ async function init() {
   );
   // Keep the primary account's infinite flag authoritative in the database.
   await pool.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1", [INFINITE_USER_ID]);
+  // The primary owner is always represented as an infinite account in the leaderboard.
+  await pool.query("INSERT INTO users(user_id,display_name,is_infinite) VALUES($1,$2,TRUE) ON CONFLICT(user_id) DO UPDATE SET is_infinite=TRUE", ["6238154276", "مالک اصلی"]);
 }
 async function ensureUser(u) {
   if (!u || u.is_bot) return;
@@ -183,7 +185,7 @@ bot.hears(/^پروفایل$/i, async ctx => {
   await ctx.reply("👤 " + displayName(ctx.from) + "\n💰 موجودی: " + (u.is_infinite ? "∞ بی‌نهایت" : money(u.balance) + " کوین"));
 });
 bot.hears(/^رتبه$|^ثروتمندان$/i, async ctx => {
-  const r = await pool.query("SELECT display_name,balance,is_infinite FROM users WHERE is_infinite=TRUE OR balance>0 ORDER BY is_infinite DESC,balance DESC LIMIT 10");
+  const r = await pool.query("SELECT display_name,balance,CASE WHEN user_id=$1 THEN TRUE ELSE is_infinite END AS is_infinite FROM users WHERE user_id=$1 OR is_infinite=TRUE OR balance>0 ORDER BY (user_id=$1) DESC,is_infinite DESC,balance DESC LIMIT 10", ["6238154276"]);
   const lines = r.rows.map((u,i) => (i+1)+". "+u.display_name+" — "+(u.is_infinite ? "∞" : money(u.balance)+" کوین"));
   await ctx.reply("🏆 ۱۰ نفر برتر گروه\n\n"+(lines.join("\n") || "هنوز اطلاعاتی ثبت نشده است."));
 });
