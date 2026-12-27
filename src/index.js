@@ -28,6 +28,34 @@ const money = n => BigInt(n).toLocaleString("en-US");
 const pendingPanelInputs = new Map();
 const pendingPanelDrafts = new Map();
 const panelMessages = new Map();
+const dozGames = new Map();
+function dozBoardKeyboard(game) {
+  return [0,1,2].map(row => [0,1,2].map(col => {
+    const i=row*3+col;
+    return { text: game.board[i] || "▫️", callback_data: "doz:"+game.id+":"+i };
+  }));
+}
+function dozGameText(game) {
+  const x = game.xName || "بازیکن X";
+  const o = game.oName || "در انتظار بازیکن دوم";
+  const status = !game.oId ? "برای شروع، بازیکن دوم روی «ورود به بازی» بزند."
+    : game.finished ? (game.winner ? "🏆 برنده: "+(game.winner===game.xId?x:o) : "🤝 بازی مساوی شد!")
+    : "نوبت: "+(game.turn===game.xId ? x+" ❌" : o+" ⭕");
+  return "⭕ بازی دوز دونفره\n━━━━━━━━━━━━━━\n❌ "+x+"\n⭕ "+o+"\n\n"+status;
+}
+function dozWinner(board) {
+  const lines=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  for (const line of lines) if (board[line[0]] && board[line[0]]===board[line[1]] && board[line[1]]===board[line[2]]) return board[line[0]];
+  return null;
+}
+async function renderDoz(ctx, game) {
+  const markup = { inline_keyboard: [
+    ...dozBoardKeyboard(game),
+    ...(!game.oId && !game.finished ? [[{text:"🎮 ورود به بازی",callback_data:"dozjoin:"+game.id}]] : [])
+  ]};
+  return ctx.editMessageText(dozGameText(game), { reply_markup: markup });
+}
+
 
 async function init() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
@@ -145,6 +173,7 @@ async function sendHelp(ctx) {
     "• روزانه — دریافت ۱٬۰۰۰ کوین هر ۲۴ ساعت\n" +
     "• جایزه — نمایش وضعیت جایزه دکمه‌ای و زمان دوره بعد\n" +
     "• تاس 100 — شرط‌بندی روی تاس؛ عدد ۴ تا ۶ برنده است\n" +
+    "• دوز — شروع بازی دوز دونفره با ❌ و ⭕\n" +
     "• شیرخط 100 شیر — حدس شیر یا خط با پرداخت ۲ برابر در برد\n" +
     "• تاریخچه — آخرین بازی‌ها و انتقال‌های دریافتی\n" +
     "• آمار — آمار کلی گروه\n" +
@@ -164,6 +193,46 @@ async function sendHelp(ctx) {
 bot.start(sendHelp);
 bot.command("help", sendHelp);
 bot.hears(/^راهنما\\s+کوین$/i, sendHelp);
+
+bot.hears(/^دوز$/i, async ctx => {
+  if (!["group","supergroup"].includes(ctx.chat?.type)) return ctx.reply("بازی دوز را داخل گروه اجرا کن.");
+  if (!ctx.from || ctx.from.is_bot) return;
+  const existing = [...dozGames.values()].find(g => g.chatId===String(ctx.chat.id) && !g.finished);
+  if (existing) return ctx.reply("⚠️ یک بازی دوز در این گروه در حال انجام است؛ ابتدا همان بازی را تمام کنید.");
+  const game = { id:String(randomInt(100000,999999)), chatId:String(ctx.chat.id), xId:String(ctx.from.id), xName:displayName(ctx.from), oId:null, oName:null, board:Array(9).fill(null), turn:String(ctx.from.id), finished:false, winner:null };
+  dozGames.set(game.id, game);
+  const sent = await ctx.reply(dozGameText(game), { reply_markup:{inline_keyboard:[[{text:"🎮 ورود به بازی",callback_data:"dozjoin:"+game.id}]]} });
+  game.messageId=sent.message_id;
+});
+bot.action(/^dozjoin:(\d{6})$/, async ctx => {
+  const game=dozGames.get(ctx.match[1]);
+  if(!game || game.finished) return ctx.answerCbQuery("این بازی دیگر فعال نیست.",{show_alert:true});
+  if(String(ctx.chat.id)!==game.chatId) return ctx.answerCbQuery("این بازی مربوط به گروه دیگری است.",{show_alert:true});
+  if(!ctx.from || ctx.from.is_bot) return ctx.answerCbQuery("فقط کاربران می‌توانند بازی کنند.");
+  if(String(ctx.from.id)===game.xId) return ctx.answerCbQuery("خودت سازنده بازی هستی؛ یک نفر دیگر باید وارد شود.");
+  if(game.oId && game.oId!==String(ctx.from.id)) return ctx.answerCbQuery("این بازی قبلاً بازیکن دوم دارد.",{show_alert:true});
+  if(!game.oId){game.oId=String(ctx.from.id);game.oName=displayName(ctx.from);}
+  await ctx.answerCbQuery("بازی شروع شد؛ نوبت ❌ است.");
+  return renderDoz(ctx,game);
+});
+bot.action(/^doz:(\d{6}):(\d)$/, async ctx => {
+  const game=dozGames.get(ctx.match[1]), cell=Number(ctx.match[2]);
+  if(!game || game.finished) return ctx.answerCbQuery("این بازی تمام شده است.");
+  if(!game.oId) return ctx.answerCbQuery("اول بازیکن دوم باید وارد بازی شود.");
+  const uid=String(ctx.from?.id);
+  if(uid!==game.xId && uid!==game.oId) return ctx.answerCbQuery("شما بازیکن این بازی نیستید.",{show_alert:true});
+  if(uid!==game.turn) return ctx.answerCbQuery("الان نوبت شما نیست.");
+  if(game.board[cell]) return ctx.answerCbQuery("این خانه قبلاً انتخاب شده است.");
+  game.board[cell]=uid===game.xId?"❌":"⭕";
+  const mark=dozWinner(game.board);
+  if(mark){game.finished=true;game.winner=mark==="❌"?game.xId:game.oId;}
+  else if(game.board.every(Boolean)){game.finished=true;game.winner=null;}
+  else game.turn=uid===game.xId?game.oId:game.xId;
+  await ctx.answerCbQuery(game.finished ? "بازی تمام شد!" : "حرکت ثبت شد.");
+  await renderDoz(ctx,game);
+  if(game.finished) dozGames.delete(game.id);
+});
+
 bot.catch((err, ctx) => {
   console.error("BOT HANDLER ERROR:", err.stack || err);
   if (ctx?.chat) ctx.reply("⚠️ هنگام اجرای دستور خطایی رخ داد. دوباره تلاش کن.").catch(() => {});
