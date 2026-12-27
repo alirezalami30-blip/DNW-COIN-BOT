@@ -793,11 +793,16 @@ function startAutomaticPeriodicRewardScheduler() {
   console.log("Automatic periodic reward scheduler is active.");
 }
 async function ownerAdjust(ctx, mode, amount) {
-  if (!isOwner(ctx.from.id)) return;
+  if (!ctx.from || !isOwner(ctx.from.id)) return;
   const target=replyTarget(ctx);
-  if (!target) return ctx.reply("برای این دستور روی پیام شخص موردنظر ریپلای کن.");
+  if (!target) return ctx.reply("برای این دستور روی پیام یک کاربر دیگر ریپلای کن.");
+  if (target.is_bot) return ctx.reply("⛔ انجام این عملیات روی حساب ربات‌ها مجاز نیست.");
+  if (String(target.id) === String(ctx.from.id))
+    return ctx.reply("⛔ نمی‌توانی روی پیام خودت ریپلای کنی و این عملیات را روی حساب خودت انجام بدهی. روی پیام کاربر دیگری ریپلای کن.");
   if ((mode === "infinite" || mode === "removeInfinite") && !isSuperOwner(ctx.from.id))
     return ctx.reply("⛔ فقط مدیر اصلی اجازه اجرای این دستور را دارد.");
+  if ((mode === "add" || mode === "subtract") && (!amount || amount <= 0n))
+    return ctx.reply("⚠️ مبلغ باید عددی بزرگ‌تر از صفر باشد.");
   if (mode === "removeInfinite" && String(target.id) === INFINITE_USER_ID)
     return ctx.reply("⛔ حساب بی‌نهایت اصلی قابل تغییر یا حذف نیست.");
   const client=await pool.connect();
