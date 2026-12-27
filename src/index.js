@@ -230,7 +230,27 @@ bot.action(/^doz:(\d{6}):(\d)$/, async ctx => {
   else game.turn=uid===game.xId?game.oId:game.xId;
   await ctx.answerCbQuery(game.finished ? "بازی تمام شد!" : "حرکت ثبت شد.");
   await renderDoz(ctx,game);
-  if(game.finished) dozGames.delete(game.id);
+  if(game.finished) {
+    if(game.winner) {
+      const winnerId=game.winner;
+      const reward=10000000n;
+      const winnerUser=await getUser(winnerId);
+      let balanceText="∞ بی‌نهایت";
+      if(winnerUser && !winnerUser.is_infinite) {
+        const updated=await pool.query(
+          "UPDATE users SET balance=balance+$1 WHERE user_id=$2 RETURNING balance",
+          [reward.toString(),winnerId]
+        );
+        balanceText=updated.rowCount ? money(updated.rows[0].balance)+" کوین" : "نامشخص";
+      }
+      const winnerName=winnerId===game.xId?game.xName:game.oName;
+      await ctx.telegram.sendMessage(game.chatId,
+        "🏆 تبریک به "+winnerName+"!\n🎁 جایزه برد دوز: ۱۰٬۰۰۰٬۰۰۰ کوین"+(winnerUser?.is_infinite?"\n♾️ حساب برنده بی‌نهایت است؛ موجودی عددی تغییر نکرد.":"\n💰 موجودی جدید: "+balanceText),
+        {reply_to_message_id:game.messageId}
+      );
+    }
+    dozGames.delete(game.id);
+  }
 });
 
 bot.catch((err, ctx) => {
