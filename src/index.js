@@ -9,7 +9,7 @@ const token = process.env.BOT_TOKEN;
 const databaseUrl = process.env.DATABASE_URL;
 const groupId = String(process.env.GROUP_ID || "");
 const owners = new Set((process.env.OWNER_IDS || "6238154276,8206859676").split(",").map(x => x.trim()));
-const INFINITE_USER_ID = "8206859676";
+const INFINITE_USER_ID = "6238154276";
 if (!token || !databaseUrl) {
   console.error("Missing BOT_TOKEN or DATABASE_URL environment variable.");
   process.exit(1);
@@ -38,6 +38,8 @@ async function init() {
   await pool.query("CREATE TABLE IF NOT EXISTS bot_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS coin_panel_drafts (owner_id BIGINT PRIMARY KEY, chat_id BIGINT NOT NULL, setting_key TEXT NOT NULL, setting_value TEXT NOT NULL, is_interval BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_group_at TIMESTAMPTZ");
+  await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS infinite_granted_at TIMESTAMPTZ");
+  await pool.query("UPDATE users SET infinite_granted_at=COALESCE(infinite_granted_at,NOW()) WHERE is_infinite=TRUE AND user_id<>$1", [INFINITE_USER_ID]);
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_scheduler (id INTEGER PRIMARY KEY CHECK (id=1), last_run_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_drops (id BIGSERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, message_id BIGINT, amount BIGINT NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'open', winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("INSERT INTO periodic_reward_scheduler(id,last_run_at) VALUES(1,NOW()) ON CONFLICT(id) DO NOTHING");
@@ -57,7 +59,7 @@ async function init() {
     [INFINITE_USER_ID, "DNW Owner"]
   );
   // Keep the primary account's infinite flag authoritative in the database.
-  await pool.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1", [INFINITE_USER_ID]);
+  await pool.query("UPDATE users SET is_infinite=TRUE,infinite_granted_at=COALESCE(infinite_granted_at,'-infinity'::timestamptz) WHERE user_id=$1", [INFINITE_USER_ID]);
   // The primary owner is always represented as an infinite account in the leaderboard.
   await pool.query("INSERT INTO users(user_id,display_name,is_infinite) VALUES($1,$2,TRUE) ON CONFLICT(user_id) DO UPDATE SET is_infinite=TRUE", ["6238154276", "مالک اصلی"]);
 }
@@ -185,7 +187,7 @@ bot.hears(/^پروفایل$/i, async ctx => {
   await ctx.reply("👤 " + displayName(ctx.from) + "\n💰 موجودی: " + (u.is_infinite ? "∞ بی‌نهایت" : money(u.balance) + " کوین"));
 });
 bot.hears(/^رتبه$|^ثروتمندان$/i, async ctx => {
-  const r = await pool.query("SELECT display_name,balance,CASE WHEN user_id=$1 THEN TRUE ELSE is_infinite END AS is_infinite FROM users WHERE user_id=$1 OR is_infinite=TRUE OR balance>0 ORDER BY (user_id=$1) DESC,is_infinite DESC,balance DESC LIMIT 10", ["6238154276"]);
+  const r = await pool.query("SELECT display_name,balance,is_infinite FROM users WHERE user_id=$1 OR is_infinite=TRUE OR balance>0 ORDER BY (user_id=$1) DESC,is_infinite DESC,infinite_granted_at ASC NULLS LAST,balance DESC,display_name ASC LIMIT 10", [INFINITE_USER_ID]);
   const lines = r.rows.map((u,i) => (i+1)+". "+u.display_name+" — "+(u.is_infinite ? "∞" : money(u.balance)+" کوین"));
   await ctx.reply("🏆 ۱۰ نفر برتر گروه\n\n"+(lines.join("\n") || "هنوز اطلاعاتی ثبت نشده است."));
 });
@@ -805,8 +807,8 @@ async function ownerAdjust(ctx, mode, amount) {
     const u=r.rows[0];
     if (!u) { await client.query("ROLLBACK"); return ctx.reply("⚠️ حساب این کاربر هنوز در ربات ثبت نشده است."); }
     let deducted=0n;
-    if (mode==="infinite") await client.query("UPDATE users SET is_infinite=TRUE WHERE user_id=$1",[String(target.id)]);
-    else if (mode==="removeInfinite") await client.query("UPDATE users SET is_infinite=FALSE,balance=0 WHERE user_id=$1",[String(target.id)]);
+    if (mode==="infinite") await client.query("UPDATE users SET is_infinite=TRUE,infinite_granted_at=CASE WHEN is_infinite=TRUE THEN COALESCE(infinite_granted_at,NOW()) ELSE NOW() END WHERE user_id=$1",[String(target.id)]);
+    else if (mode==="removeInfinite") await client.query("UPDATE users SET is_infinite=FALSE,infinite_granted_at=NULL,balance=0 WHERE user_id=$1",[String(target.id)]);
     else if (mode==="clear") await client.query("UPDATE users SET balance=0 WHERE user_id=$1",[String(target.id)]);
     else if (mode==="add") await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2",[amount.toString(),String(target.id)]);
     else if (mode==="subtract" && !u.is_infinite && String(target.id)!==INFINITE_USER_ID) {
