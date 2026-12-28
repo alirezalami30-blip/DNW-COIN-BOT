@@ -821,11 +821,17 @@ bot.action(/^coinpanelapply:(yes|no)$/,async ctx=>{
 });
 bot.hears(/^پنل کوین بسته شود$/i,async ctx=>{
   if(!isSuperOwner(ctx.from?.id))return ctx.reply("⛔ فقط مدیر اصلی اجازه بستن پنل را دارد.");
-  const p=panelMessages.get(String(ctx.from.id));
-  const repliedId=Number(ctx.message?.reply_to_message?.message_id);
-  if(!p||p.chatId!==String(ctx.chat.id)||repliedId!==Number(p.messageId))
-    return ctx.reply("⚠️ برای بستن پنل، روی همان پیام پنل ربات ریپلای کن و بنویس: پنل کوین بسته شود");
-  try{await ctx.telegram.deleteMessage(p.chatId,p.messageId);}catch(e){console.error("PANEL CLOSE ERROR:",e.message);}
+  const replied=ctx.message?.reply_to_message;
+  const repliedText=String(replied?.text||replied?.caption||"");
+  const isCoinPanel=Boolean(replied && replied.from?.is_bot && repliedText.startsWith("🛠 پنل مدیریت DNW COIN"));
+  if(!isCoinPanel)
+    return ctx.reply("⚠️ روی خود پیام پنل مدیریت DNW COIN ریپلای کن و بنویس: پنل کوین بسته شود");
+  try{
+    await ctx.telegram.deleteMessage(ctx.chat.id,replied.message_id);
+  }catch(e){
+    console.error("PANEL CLOSE ERROR:",e.description||e.message);
+    return ctx.reply("⚠️ تلگرام اجازه حذف پیام پنل را نداد. مطمئن شو ربات دسترسی حذف پیام را دارد.");
+  }
   panelMessages.delete(String(ctx.from.id));
   pendingPanelInputs.delete(String(ctx.from.id));
   pendingPanelDrafts.delete(String(ctx.from.id));
