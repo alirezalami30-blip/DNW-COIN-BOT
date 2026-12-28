@@ -73,11 +73,7 @@ async function init() {
   await pool.query("CREATE TABLE IF NOT EXISTS periodic_reward_drops (id BIGSERIAL PRIMARY KEY, chat_id BIGINT NOT NULL, message_id BIGINT, amount BIGINT NOT NULL CHECK (amount > 0), status TEXT NOT NULL DEFAULT 'open', winner_id BIGINT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
   await pool.query("INSERT INTO periodic_reward_scheduler(id,last_run_at) VALUES(1,NOW()) ON CONFLICT(id) DO NOTHING");
   await pool.query("INSERT INTO bot_settings(key,value) VALUES ('periodic_reward_amount','1000'),('periodic_reward_interval_minutes','2'),('daily_reward_amount','1000'),('games_enabled','true') ON CONFLICT(key) DO NOTHING");
-  const defaultsV2 = await pool.query("INSERT INTO bot_migrations(name) VALUES($1) ON CONFLICT DO NOTHING RETURNING name", ["coin_panel_defaults_v2"]);
-  if (defaultsV2.rowCount) {
-    await pool.query("UPDATE bot_settings SET value='1000' WHERE key='periodic_reward_amount'");
-    await pool.query("UPDATE bot_settings SET value='2' WHERE key='periodic_reward_interval_minutes'");
-  }
+  // Never overwrite saved panel settings during startup; defaults are insert-only above.
   const migration = await pool.query("SELECT name FROM bot_migrations WHERE name=$1", ["restrict_infinite_owner_v1"]);
   if (migration.rowCount === 0) {
     await pool.query("UPDATE users SET is_infinite=FALSE WHERE user_id <> $1", [INFINITE_USER_ID]);
@@ -804,8 +800,21 @@ bot.action(/^coinpanelapply:(yes|no)$/,async ctx=>{
     const {msg,kb}=await getCoinPanelView();
     return ctx.editMessageText(msg+"\n\n❎ تغییر لغو شد.",{reply_markup:kb});
   }
-  await setSetting(draft.key,draft.value);
-  await pool.query("DELETE FROM coin_panel_drafts WHERE owner_id=$1",[id]);
+  const allowedSettings=new Set(["periodic_reward_amount","periodic_reward_interval_minutes","daily_reward_amount"]);
+  const numericValue=Number(draft.value);
+  const maxValue=draft.key==="periodic_reward_interval_minutes"?10080:1000000000000000;
+  if(!allowedSettings.has(draft.key)||!/^\\d+$/.test(draft.value)||!Number.isSafeInteger(numericValue)||numericValue<1||numericValue>maxValue)
+    return ctx.answerCbQuery("مقدار تنظیم معتبر نیست؛ دوباره واردش کن.",{show_alert:true});
+  await pool.query("BEGIN");
+  try{
+    await pool.query("INSERT INTO bot_settings(key,value,updated_at) VALUES($1,$2,NOW()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()",[draft.key,draft.value]);
+    await pool.query("DELETE FROM coin_panel_drafts WHERE owner_id=$1",[id]);
+    await pool.query("COMMIT");
+  }catch(error){
+    await pool.query("ROLLBACK");
+    console.error("PANEL APPLY ERROR:",error.stack||error);
+    return ctx.answerCbQuery("ذخیره تنظیمات ناموفق بود؛ دوباره تلاش کن.",{show_alert:true});
+  }
   pendingPanelDrafts.delete(id);
   const {msg,kb}=await getCoinPanelView();
   await ctx.editMessageText(msg+"\n\n✅ تغییرات ذخیره و اعمال شد.",{reply_markup:kb});
@@ -864,6 +873,8 @@ bot.action(/^reward_claim:(\d+)$/,async ctx=>{
     if(!updated.rowCount)throw new Error("USER_NOT_REGISTERED");
     newBalance=updated.rows[0].balance;
     await client.query("UPDATE periodic_reward_drops SET status='claimed',winner_id=$1 WHERE id=$2",[String(user.id),dropId]);
+    // Start the next interval from the moment the current reward is claimed.
+    await client.query("UPDATE periodic_reward_scheduler SET last_run_at=NOW() WHERE id=1");
     await client.query("COMMIT");started=false;
   }catch(error){
     if(started){try{await client.query("ROLLBACK");}catch(_){}}
@@ -901,8 +912,8 @@ async function runAutomaticPeriodicReward() {
     }
     const pending=await client.query("SELECT id FROM periodic_reward_drops WHERE status='open' LIMIT 1");
     if(pending.rowCount){
-      await client.query("UPDATE periodic_reward_scheduler SET last_run_at=NOW() WHERE id=1");
-      await client.query("COMMIT");started=false;return;
+      // Keep the original schedule timestamp while a reward is waiting to be claimed.
+      await client.query("ROLLBACK");started=false;return;
     }
     const created=await client.query("INSERT INTO periodic_reward_drops(chat_id,amount,status) VALUES($1,$2,'open') RETURNING id",[groupId,rewardAmount.toString()]);
     dropId=created.rows[0].id;
