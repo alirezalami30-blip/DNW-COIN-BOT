@@ -323,7 +323,7 @@ async function renderLeaderboard(ctx, page=0, edit=false) {
   return ctx.reply(text,{reply_markup:{inline_keyboard:keyboard}});
 }
 bot.hears(/^رتبه$|^ثروتمندان$/i, async ctx => renderLeaderboard(ctx,0));
-bot.action(/^leaderboard:(\\d+)$/, async ctx => {
+bot.action(/^leaderboard:(\d+)$/, async ctx => {
   const page=Number(ctx.match[1]);
   await ctx.answerCbQuery();
   return renderLeaderboard(ctx,page,true);
