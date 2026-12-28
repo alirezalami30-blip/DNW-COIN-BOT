@@ -305,10 +305,28 @@ bot.hears(/^پروفایل$/i, async ctx => {
   const u = await getUser(ctx.from.id);
   await ctx.reply("👤 " + displayName(ctx.from) + "\n💰 موجودی: " + (u.is_infinite ? "∞ بی‌نهایت" : money(u.balance) + " کوین"));
 });
-bot.hears(/^رتبه$|^ثروتمندان$/i, async ctx => {
-  const r = await pool.query("SELECT display_name,balance,is_infinite FROM users WHERE user_id=$1 OR is_infinite=TRUE OR balance>0 ORDER BY (user_id=$1) DESC,is_infinite DESC,infinite_granted_at ASC NULLS LAST,balance DESC,display_name ASC LIMIT 10", [INFINITE_USER_ID]);
-  const lines = r.rows.map((u,i) => (i+1)+". "+u.display_name+" — "+(u.is_infinite ? "∞" : money(u.balance)+" کوین"));
-  await ctx.reply("🏆 ۱۰ نفر برتر گروه\n\n"+(lines.join("\n") || "هنوز اطلاعاتی ثبت نشده است."));
+async function renderLeaderboard(ctx, page=0, edit=false) {
+  const size=10, offset=page*size;
+  const r=await pool.query(
+    "SELECT display_name,balance,is_infinite FROM users WHERE is_infinite=TRUE OR balance>0 ORDER BY is_infinite DESC,infinite_granted_at ASC NULLS LAST,balance DESC,display_name ASC LIMIT $1 OFFSET $2",
+    [size,offset]
+  );
+  const c=await pool.query("SELECT COUNT(*)::int AS total FROM users WHERE is_infinite=TRUE OR balance>0");
+  const pages=Math.max(1,Math.ceil(c.rows[0].total/size));
+  const lines=r.rows.map((u,i)=>(offset+i+1)+". "+u.display_name+" — "+(u.is_infinite?"∞ بی‌نهایت":money(u.balance)+" کوین"));
+  const text="🏆 رتبه‌بندی کاربران گروه\n━━━━━━━━━━━━━━━━━━\n"+(lines.join("\n")||"هنوز اطلاعاتی ثبت نشده است.")+"\n━━━━━━━━━━━━━━━━━━\nصفحه "+(page+1)+" از "+pages;
+  const nav=[];
+  if(page>0)nav.push({text:"⬅️ قبلی",callback_data:"leaderboard:"+(page-1)});
+  if(page+1<pages)nav.push({text:"بعدی ➡️",callback_data:"leaderboard:"+(page+1)});
+  const keyboard=nav.length?[nav]:[];
+  if(edit) return ctx.editMessageText(text,{reply_markup:{inline_keyboard:keyboard}});
+  return ctx.reply(text,{reply_markup:{inline_keyboard:keyboard}});
+}
+bot.hears(/^رتبه$|^ثروتمندان$/i, async ctx => renderLeaderboard(ctx,0));
+bot.action(/^leaderboard:(\\d+)$/, async ctx => {
+  const page=Number(ctx.match[1]);
+  await ctx.answerCbQuery();
+  return renderLeaderboard(ctx,page,true);
 });
 bot.hears(/^جایزه$/i, async ctx => {
   const rewardAmount=BigInt(await getSetting("periodic_reward_amount","1000"));
@@ -930,9 +948,13 @@ async function ownerAdjust(ctx, mode, amount) {
     const r=await client.query("SELECT * FROM users WHERE user_id=$1 FOR UPDATE",[String(target.id)]);
     const u=r.rows[0];
     if (!u) { await client.query("ROLLBACK"); return ctx.reply("⚠️ حساب این کاربر هنوز در ربات ثبت نشده است."); }
+    if (mode==="infinite" && (u.is_infinite || u.infinite_granted_at)) {
+      await client.query("ROLLBACK");
+      return ctx.reply("⚠️ این کاربر قبلاً کوین بی‌نهایت دریافت کرده است؛ اعطای دوباره مجاز نیست.");
+    }
     let deducted=0n;
     if (mode==="infinite") await client.query("UPDATE users SET is_infinite=TRUE,infinite_granted_at=CASE WHEN is_infinite=TRUE THEN COALESCE(infinite_granted_at,NOW()) ELSE NOW() END WHERE user_id=$1",[String(target.id)]);
-    else if (mode==="removeInfinite") await client.query("UPDATE users SET is_infinite=FALSE,infinite_granted_at=NULL,balance=0 WHERE user_id=$1",[String(target.id)]);
+    else if (mode==="removeInfinite") await client.query("UPDATE users SET is_infinite=FALSE,balance=0 WHERE user_id=$1",[String(target.id)]);
     else if (mode==="clear") await client.query("UPDATE users SET balance=0 WHERE user_id=$1",[String(target.id)]);
     else if (mode==="add") await client.query("UPDATE users SET balance=balance+$1 WHERE user_id=$2",[amount.toString(),String(target.id)]);
     else if (mode==="subtract" && !u.is_infinite && String(target.id)!==INFINITE_USER_ID) {
