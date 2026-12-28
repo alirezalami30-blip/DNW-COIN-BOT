@@ -308,10 +308,10 @@ bot.hears(/^پروفایل$/i, async ctx => {
 async function renderLeaderboard(ctx, page=0, edit=false) {
   const size=10, offset=page*size;
   const r=await pool.query(
-    "SELECT display_name,balance,is_infinite FROM users WHERE is_infinite=TRUE OR balance>0 ORDER BY is_infinite DESC,infinite_granted_at ASC NULLS LAST,balance DESC,display_name ASC LIMIT $1 OFFSET $2",
+    "SELECT display_name,balance,is_infinite FROM users WHERE last_seen_group_at IS NOT NULL OR is_infinite=TRUE ORDER BY is_infinite DESC,infinite_granted_at ASC NULLS LAST,balance DESC,display_name ASC LIMIT $1 OFFSET $2",
     [size,offset]
   );
-  const c=await pool.query("SELECT COUNT(*)::int AS total FROM users WHERE is_infinite=TRUE OR balance>0");
+  const c=await pool.query("SELECT COUNT(*)::int AS total FROM users WHERE last_seen_group_at IS NOT NULL OR is_infinite=TRUE");
   const pages=Math.max(1,Math.ceil(c.rows[0].total/size));
   const lines=r.rows.map((u,i)=>(offset+i+1)+". "+u.display_name+" — "+(u.is_infinite?"∞ بی‌نهایت":money(u.balance)+" کوین"));
   const text="🏆 رتبه‌بندی کاربران گروه\n━━━━━━━━━━━━━━━━━━\n"+(lines.join("\n")||"هنوز اطلاعاتی ثبت نشده است.")+"\n━━━━━━━━━━━━━━━━━━\nصفحه "+(page+1)+" از "+pages;
