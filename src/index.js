@@ -803,7 +803,7 @@ bot.action(/^coinpanelapply:(yes|no)$/,async ctx=>{
   const allowedSettings=new Set(["periodic_reward_amount","periodic_reward_interval_minutes","daily_reward_amount"]);
   const numericValue=Number(draft.value);
   const maxValue=draft.key==="periodic_reward_interval_minutes"?10080:1000000000000000;
-  if(!allowedSettings.has(draft.key)||!/^\\d+$/.test(draft.value)||!Number.isSafeInteger(numericValue)||numericValue<1||numericValue>maxValue)
+  if(!allowedSettings.has(draft.key)||!/^\d+$/.test(draft.value)||!Number.isSafeInteger(numericValue)||numericValue<1||numericValue>maxValue)
     return ctx.answerCbQuery("مقدار تنظیم معتبر نیست؛ دوباره واردش کن.",{show_alert:true});
   await pool.query("BEGIN");
   try{
